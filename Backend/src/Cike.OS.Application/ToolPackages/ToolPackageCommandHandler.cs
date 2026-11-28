@@ -15,8 +15,7 @@ public class ToolPackageCommandHandler(
     {
         var dto = command.Dto;
 
-        await EnsureCategoryExistsAsync(dto.ToolPackageCategoryId, cancellationToken);
-        await EnsureCodeUniqueAsync(dto.Code, null, cancellationToken);
+        await ValidateAsync(dto.Code, dto.ToolPackageCategoryId, null, cancellationToken);
 
         var package = ToolPackage.Create(
             dto.Code, dto.Name, dto.Description, dto.Icon, dto.Readme, dto.ToolPackageCategoryId, dto.Status);
@@ -31,8 +30,7 @@ public class ToolPackageCommandHandler(
         var dto = command.Dto;
         var package = await toolPackageRepository.GetAsync(command.Id, cancellationToken);
 
-        await EnsureCategoryExistsAsync(dto.ToolPackageCategoryId, cancellationToken);
-        await EnsureCodeUniqueAsync(dto.Code, package.Id, cancellationToken);
+        await ValidateAsync(dto.Code, dto.ToolPackageCategoryId, package.Id, cancellationToken);
 
         package.Update(dto.Code, dto.Name, dto.Description, dto.Icon, dto.Readme, dto.ToolPackageCategoryId, dto.Status);
         await toolPackageRepository.UpdateAsync(package, cancellationToken: cancellationToken);
@@ -52,14 +50,14 @@ public class ToolPackageCommandHandler(
         await toolPackageRepository.DeleteAsync(package, cancellationToken: cancellationToken);
     }
 
-    private async Task EnsureCategoryExistsAsync(long categoryId, CancellationToken cancellationToken)
+    /// <summary>
+    /// 创建 / 更新共用的数据校验：工具包编码同租户内唯一（excludeId 排除自身）；所属分类必须存在。
+    /// 租户与软删过滤由全局过滤器保证，索引非唯一，查重只在应用侧；并发窗口按 ADR 0001 接受。
+    /// </summary>
+    private async Task ValidateAsync(string code, long categoryId, long? excludeId, CancellationToken cancellationToken)
     {
         _ = await categoryRepository.GetAsync(categoryId, cancellationToken);
-    }
 
-    /// <summary>同租户内 Code 唯一（租户与软删过滤由全局过滤器保证）；索引非唯一，查重只在应用侧。</summary>
-    private async Task EnsureCodeUniqueAsync(string code, long? excludeId, CancellationToken cancellationToken)
-    {
         var normalized = code.Trim();
         var count = await toolPackageRepository.GetCountAsync(x => x.Code == normalized && x.Id != excludeId, cancellationToken);
         if (count > 0)

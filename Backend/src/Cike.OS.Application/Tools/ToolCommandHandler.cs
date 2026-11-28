@@ -24,8 +24,7 @@ public class ToolCommandHandler(
     {
         var dto = command.Dto;
 
-        _ = await toolPackageRepository.GetAsync(dto.ToolPackageId, cancellationToken);
-        await EnsureCodeUniqueAsync(dto.Code, null, cancellationToken);
+        await ValidateAsync(dto.Code, dto.ToolPackageId, null, cancellationToken);
 
         var tool = Tool.Create(dto.Code, dto.Name, dto.Description, dto.Type, dto.ToolPackageId, dto.Parameters, dto.Setting);
 
@@ -39,12 +38,8 @@ public class ToolCommandHandler(
         var dto = command.Dto;
         var tool = await toolRepository.GetAsync(command.Id, cancellationToken);
 
-        if (dto.ToolPackageId != tool.ToolPackageId)
-        {
-            _ = await toolPackageRepository.GetAsync(dto.ToolPackageId, cancellationToken);
-        }
-
-        await EnsureCodeUniqueAsync(dto.Code, tool.Id, cancellationToken);
+        // 所属工具包没换就不再核对存在
+        await ValidateAsync(dto.Code, dto.ToolPackageId == tool.ToolPackageId ? null : dto.ToolPackageId, tool.Id, cancellationToken);
 
         // 技能工具换了技能包目录 → 记下待清理的旧目录（非技能设置会在 Update 里被「形态不可变」拒绝）
         var replacedSkillDirectory = tool.IsSkill && tool.SkillPackageDirectory != (dto.Setting as SkillToolSetting)?.Directory
@@ -89,13 +84,22 @@ public class ToolCommandHandler(
         }
     }
 
-    private async Task EnsureCodeUniqueAsync(string code, long? excludeId, CancellationToken cancellationToken)
+    /// <summary>
+    /// 创建 / 更新共用的数据校验：工具编码同租户内唯一（excludeId 排除自身）；换了的所属工具包必须存在。
+    /// 软删过滤生效，软删后同编码可重建；并发窗口按 ADR 0001 接受。
+    /// </summary>
+    private async Task ValidateAsync(string code, long? toolPackageId, long? excludeId, CancellationToken cancellationToken)
     {
         var normalized = code.Trim();
         var count = await toolRepository.GetCountAsync(x => x.Code == normalized && x.Id != excludeId, cancellationToken);
         if (count > 0)
         {
             throw new UserFriendlyException($"工具编码「{normalized}」已存在。");
+        }
+
+        if (toolPackageId is not null)
+        {
+            _ = await toolPackageRepository.GetAsync(toolPackageId.Value, cancellationToken);
         }
     }
 

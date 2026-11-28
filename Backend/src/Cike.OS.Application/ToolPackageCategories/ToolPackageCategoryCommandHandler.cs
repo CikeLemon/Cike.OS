@@ -12,7 +12,7 @@ public class ToolPackageCategoryCommandHandler(
     [LocalEventHandler]
     public async Task CreateAsync(CreateToolPackageCategoryCommand command, CancellationToken cancellationToken = default)
     {
-        await EnsureNameUniqueAsync(command.Dto.Name, null, cancellationToken);
+        await ValidateAsync(command.Dto.Name, null, cancellationToken);
 
         var category = ToolPackageCategory.Create(command.Dto.Name);
         await categoryRepository.InsertAsync(category, cancellationToken: cancellationToken);
@@ -23,7 +23,7 @@ public class ToolPackageCategoryCommandHandler(
     public async Task UpdateAsync(UpdateToolPackageCategoryCommand command, CancellationToken cancellationToken = default)
     {
         var category = await categoryRepository.GetAsync(command.Id, cancellationToken);
-        await EnsureNameUniqueAsync(command.Dto.Name, category.Id, cancellationToken);
+        await ValidateAsync(command.Dto.Name, category.Id, cancellationToken);
 
         category.Rename(command.Dto.Name);
         await categoryRepository.UpdateAsync(category, cancellationToken: cancellationToken);
@@ -43,8 +43,8 @@ public class ToolPackageCategoryCommandHandler(
         await categoryRepository.DeleteAsync(category, cancellationToken: cancellationToken);
     }
 
-    /// <summary>分类名称同租户内唯一（租户与软删过滤由全局过滤器保证；软删后同名可重建）。</summary>
-    private async Task EnsureNameUniqueAsync(string name, long? excludeId, CancellationToken cancellationToken)
+    /// <summary>创建 / 更新共用的数据校验：分类名称同租户内唯一（excludeId 排除自身；租户与软删过滤由全局过滤器保证，软删后同名可重建）。</summary>
+    private async Task ValidateAsync(string name, long? excludeId, CancellationToken cancellationToken)
     {
         var normalized = name.Trim();
         var count = await categoryRepository.GetCountAsync(x => x.Name == normalized && x.Id != excludeId, cancellationToken);
