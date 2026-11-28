@@ -102,9 +102,11 @@ if (error) toast.error(getErrorMessage(error))
   - 实体列表页（模型提供方、工具包、标签、工具包分类）一律同时显示「创建时间」「更新时间」两列，放在操作列前，用 `lib/format.ts` 的 `formatDateTime`。聚合内子项表（提供方表单里的模型、工具包详情里的工具）不加——它们随父级一起维护，不是独立的实体列表页。
 - **图标只用 `@lucide/vue`**：本项目依赖的是 `@lucide/vue`，禁止引入 `lucide-vue-next` 或其它图标库（两者包名 / API 不同，混用会重复打包）。
 - **shadcn-vue `Select` 的两条硬规则**（2026-11-27 Agent 表单走查实测）：① `SelectItem` 的 `value` 不能是空串（reka-ui 把空串保留给清除选择，传空串整组下拉卡死）——可空字段统一用 `lib/agent-options.ts` 的 `SELECT_UNSET` 哨兵表示「不设置」，表单状态 ↔ 下拉值用 `toSelectValue` / `fromSelectValue` 互转；② `SelectItem` 的 `value` 与 `v-model` 的类型必须一致（数字枚举选项要 `String(option.value)`，否则选中后触发器回显空白）。
-- **`Input type="number"` 的 `v-model` 会把值转成 number**：表单状态即使声明为 `string`，运行时也是 number，转换函数要同时接受两种（先例 `agent-form.ts` 的 `inputToNumber`），直接 `.trim()` 会炸。
+- **`Input type="number"` 的 `v-model` 会把值转成 number**：表单状态即使声明为 `string`，运行时也是 number，转换函数要同时接受两种（先例 `agent-form.ts` 的 `inputToNumber`），直接 `.trim()` 会炸；封装成子组件时若 `defineModel<string>`，内部要用 `:model-value` + `@update:model-value="v => model = String(v)"` 回写成字符串，否则出 `[Vue warn]: Invalid prop type`（2026-11-28 `AgentSliderField` 走查实测）。
 - **受控输入走组件声明的 `v-model` / `:model-value` + `@update:model-value`**：不要给 shadcn `Input` 传 `:value` + `@input`，它的内部 `v-model` 会与透传的 `value` 打架，表单状态拿不到输入。
-- **对话框里的步骤切换**：多步表单用可点击的步骤标题（不是向导控件），底部「保存」始终可用，校验失败时切回出错的那一步；先例 `AgentFormDialog.vue`。
+- **对话框里的多步表单用 shadcn-vue `Stepper` 向导式**（2026-11-28 用户点名「我要的是步骤条，不是 tab 页签」）：底部「上一步 / 下一步」，「保存」只在最后一步；步骤头只能回到已走过的步（新建只解锁 ①，编辑态三步全开），用 `:linear="false"` + 每项 `:disabled` 控制；「下一步」只校验当前步，「保存」全量校验并跳回编号最小的出错步、步骤条标红；校验文案按「此刻仍不合法」实时算（`computed(validateAgentStep(form, step))`），不要存一份错误快照导致改对了红字不消；步骤条放滚动区外；先例 `AgentFormDialog.vue` + `agent-form.ts` 的 `validateAgentStep`。
+- **shadcn-vue `Stepper` 生成物的三个坑**：① `StepperSeparator` 自身没有高度，业务层必须传 `h-px`（可加 `absolute top-5 left-[calc(50%+20px)] w-[calc(100%-40px)]` 画在两个序号之间），否则分隔线高度 0 不可见；② 未到达的步只有序号减淡，标题要自己加 `group-data-[disabled]:text-muted-foreground`；③ reka 的 `linear` 默认 true，不关掉就不能从 ① 直接点 ③。
+- **shadcn-vue `Slider` 的 `v-model` 是 `number[]`**：业务层用计算属性 / `toSliderValue` 互转单值，不要把数组漏进表单状态；「未设置」用数字框为空表达、滑块停在最小值，**不要用 `disabled` 表达未设置**（否则没法从空状态拖起来）；拖动写入的值用 `toFixed(1)` 归一，`Math.round(x/0.1)*0.1` 会得到 0.30000000000000004；reka 的单值滑块 thumb 没有 `aria-label`，`ui/slider/Slider.vue` 生成物已加一个 `ariaLabel` 透传（唯一的生成物微调），业务层传 `:aria-label="字段名"`。
 
 ## 配色约束（zinc 中性色板）
 

@@ -2,18 +2,22 @@ import { describe, expect, it } from 'vitest'
 import type { AgentDetailDto, AgentToolPackageOptionItemDto } from '@/api'
 import { AGENT_TOOL_TYPE, TOOL_MODE } from '@/lib/agent-options'
 import {
+  AGENT_FORM_STEP,
   agentFormFromDto,
   agentFormToBody,
   emptyAgentForm,
+  fromSliderValue,
   inputToNumber,
   pendingParameterToolIds,
   selectWholePackage,
   toggleTool,
+  toSliderValue,
   toolSelectionFromRows,
   toolSelectionToRows,
   unselectToolUnderWholePackage,
   unselectWholePackage,
   validateAgentForm,
+  validateAgentStep,
 } from './agent-form'
 
 function validForm() {
@@ -230,5 +234,60 @@ describe('agent-form', () => {
     ok.stopSequences = Array.from({ length: 16 }, () => 'END')
     ok.responseFormatType = 1
     expect(validateAgentForm(ok)).toEqual({})
+  })
+
+  it('按步校验：① 只报基本信息，② 只报模型选项，③ 没有规则；全量 = 三步合并', () => {
+    expect(validateAgentStep(validForm(), AGENT_FORM_STEP.Tools)).toEqual({})
+
+    // 第 ① 步只看名称 / 描述 / 指令，模型选项再乱也不在这里报
+    const basic = validForm()
+    basic.name = ''
+    basic.instructions = ' '
+    basic.description = '描'.repeat(513)
+    basic.temperature = '3'
+    expect(Object.keys(validateAgentStep(basic, AGENT_FORM_STEP.Basic)).sort()).toEqual(['description', 'instructions', 'name'])
+
+    // 第 ② 步对空表单不报错（全部可空）
+    expect(validateAgentStep(emptyAgentForm(), AGENT_FORM_STEP.Options)).toEqual({})
+
+    const options = validForm()
+    options.name = ''
+    options.topK = '0'
+    options.maxOutputTokens = 'abc'
+    options.frequencyPenalty = '-2.5'
+    options.presencePenalty = '2.1'
+    options.seed = '-1'
+    options.stopSequences = ['']
+    options.responseFormatType = 2
+    options.jsonSchemaDescriptor = '{not json'
+    const stepErrors = validateAgentStep(options, AGENT_FORM_STEP.Options)
+    expect(Object.keys(stepErrors).sort()).toEqual(
+      ['frequencyPenalty', 'jsonSchemaDescriptor', 'maxOutputTokens', 'presencePenalty', 'seed', 'stopSequences', 'topK'].sort(),
+    )
+
+    // 全量 = 三步合并
+    const merged = {
+      ...validateAgentStep(options, AGENT_FORM_STEP.Basic),
+      ...validateAgentStep(options, AGENT_FORM_STEP.Options),
+      ...validateAgentStep(options, AGENT_FORM_STEP.Tools),
+    }
+    expect(validateAgentForm(options)).toEqual(merged)
+  })
+
+  it('滑块 ↔ 表单值：空 / 非数字 / 越界不产生滑块位置；拖动得到的值按步进取整到一位小数', () => {
+    expect(toSliderValue('', 'temperature')).toBeNull()
+    expect(toSliderValue(null, 'temperature')).toBeNull()
+    expect(toSliderValue('abc', 'temperature')).toBeNull()
+    expect(toSliderValue('3', 'temperature')).toBeNull()
+    expect(toSliderValue('2', 'temperature')).toBe(2)
+    expect(toSliderValue(0.37, 'topP')).toBe(0.37)
+    expect(toSliderValue('-2', 'presencePenalty')).toBe(-2)
+    expect(toSliderValue('1.01', 'topP')).toBeNull()
+
+    expect(fromSliderValue(0.30000000000000004)).toBe('0.3')
+    expect(fromSliderValue(1)).toBe('1')
+    expect(fromSliderValue(-1.5)).toBe('-1.5')
+    // 两个方向互逆：拖动得到的字符串回到滑块位置不变
+    expect(toSliderValue(fromSliderValue(0.7), 'topP')).toBe(0.7)
   })
 })

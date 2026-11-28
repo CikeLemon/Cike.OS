@@ -43,6 +43,37 @@ interface AgentFormState {
 /** 新建 / 更新的请求体同形（没有不可变字段） */
 type AgentRequestBody = CreateAgentDto & UpdateAgentDto
 
+/** 表单的三个步骤：① 基本信息 ② 模型选项 ③ 绑定工具 */
+const AGENT_FORM_STEP = {
+  Basic: 1,
+  Options: 2,
+  Tools: 3,
+} as const
+
+type AgentFormStep = (typeof AGENT_FORM_STEP)[keyof typeof AGENT_FORM_STEP]
+
+const AGENT_FORM_STEPS: readonly AgentFormStep[] = [AGENT_FORM_STEP.Basic, AGENT_FORM_STEP.Options, AGENT_FORM_STEP.Tools]
+
+/** 滚动块一行的四个有界参数：顺序与标签；范围与第 ② 步校验同源 */
+const SLIDER_FIELDS = [
+  { field: 'temperature', label: '温度' },
+  { field: 'topP', label: 'TopP' },
+  { field: 'frequencyPenalty', label: '频率惩罚' },
+  { field: 'presencePenalty', label: '存在惩罚' },
+] as const
+
+const SLIDER_RANGES = {
+  temperature: [0, 2],
+  topP: [0, 1],
+  frequencyPenalty: [-2, 2],
+  presencePenalty: [-2, 2],
+} as const
+
+type SliderField = (typeof SLIDER_FIELDS)[number]['field']
+
+/** 滑块步进 */
+const SLIDER_STEP = 0.1
+
 interface AgentToolSelection {
   wholePackages: string[]
   toolIds: string[]
@@ -95,6 +126,19 @@ function inputToNumber(value: string | number | null | undefined): number | null
 function seedToString(value: string | number | null | undefined): string | null {
   const number = inputToNumber(value)
   return number === null ? null : String(number)
+}
+
+/** 表单值 → 滑块位置：空 / 非数字 / 越界给 null（滑块停在最小值、不跟随），交给校验标红 */
+function toSliderValue(value: string | number | null | undefined, field: SliderField): number | null {
+  const number = inputToNumber(value)
+  if (number === null || Number.isNaN(number)) return null
+  const [min, max] = SLIDER_RANGES[field]
+  return number < min || number > max ? null : number
+}
+
+/** 滑块位置 → 表单字符串：按步进取整到一位小数（toFixed 避开 3 * 0.1 这类浮点误差；`|| 0` 把 -0 归成 0） */
+function fromSliderValue(value: number): string {
+  return String(Number(value.toFixed(1)) || 0)
 }
 
 /** 三态下拉 → 可空布尔：不设置 / 是 / 否 */
@@ -251,25 +295,24 @@ function agentFormToUpdateBody(form: AgentFormState): UpdateAgentDto {
   return agentFormToBody(form)
 }
 
-/** 与后端 CreateAgentDtoValidator 一致的请求级校验；名称是否重名、引用是否存在由后端裁决 */
-function validateAgentForm(form: AgentFormState): Record<string, string> {
+/** 与后端 CreateAgentDtoValidator 一致的请求级校验，按步拆开；名称是否重名、引用是否存在由后端裁决 */
+function validateAgentStep(form: AgentFormState, step: AgentFormStep): Record<string, string> {
   const errors: Record<string, string> = {}
-  const name = form.name.trim()
-  const description = form.description.trim()
-  if (!name) errors.name = '请填写名称。'
-  else if (name.length > 128) errors.name = '名称不能超过 128 个字符。'
-  if (description.length > 512) errors.description = '描述不能超过 512 个字符。'
-  if (!form.instructions.trim()) errors.instructions = '请填写指令。'
+  if (step === AGENT_FORM_STEP.Basic) {
+    const name = form.name.trim()
+    const description = form.description.trim()
+    if (!name) errors.name = '请填写名称。'
+    else if (name.length > 128) errors.name = '名称不能超过 128 个字符。'
+    if (description.length > 512) errors.description = '描述不能超过 512 个字符。'
+    if (!form.instructions.trim()) errors.instructions = '请填写指令。'
+    return errors
+  }
+  if (step !== AGENT_FORM_STEP.Options) return errors
 
-  const ranges: Array<[keyof AgentFormState, number, number, string]> = [
-    ['temperature', 0, 2, '温度须在 0 到 2 之间。'],
-    ['topP', 0, 1, 'TopP 须在 0 到 1 之间。'],
-    ['frequencyPenalty', -2, 2, '频率惩罚须在 -2 到 2 之间。'],
-    ['presencePenalty', -2, 2, '存在惩罚须在 -2 到 2 之间。'],
-  ]
-  for (const [key, min, max, message] of ranges) {
-    const value = inputToNumber(form[key] as string | number | null)
-    if (value !== null && (Number.isNaN(value) || value < min || value > max)) errors[key] = message
+  for (const { field, label } of SLIDER_FIELDS) {
+    const [min, max] = SLIDER_RANGES[field]
+    const value = inputToNumber(form[field])
+    if (value !== null && (Number.isNaN(value) || value < min || value > max)) errors[field] = `${label}须在 ${min} 到 ${max} 之间。`
   }
   for (const [key, message] of [
     ['topK', 'TopK 须大于等于 1。'],
@@ -300,6 +343,11 @@ function validateAgentForm(form: AgentFormState): Record<string, string> {
   return errors
 }
 
+/** 全量校验 = 三步结果合并 */
+function validateAgentForm(form: AgentFormState): Record<string, string> {
+  return Object.assign({}, ...AGENT_FORM_STEPS.map(step => validateAgentStep(form, step)))
+}
+
 /**
  * 新建后要跳去填参数的工具：提交的条目展开成「生效的工具」（单选行本身 + 整包行对应包下的全部工具），
  * 其中声明了参数的。
@@ -326,24 +374,34 @@ function pendingParameterToolIds(rows: SaveAgentToolDto[], options: AgentToolPac
 }
 
 export {
+  AGENT_FORM_STEP,
+  AGENT_FORM_STEPS,
+  SLIDER_FIELDS,
+  SLIDER_RANGES,
+  SLIDER_STEP,
   agentFormFromDto,
   agentFormToBody,
   agentFormToCreateBody,
   agentFormToUpdateBody,
   emptyAgentForm,
   fromSelectValue,
+  fromSliderValue,
   inputToNumber,
   optionsFromForm,
   pendingParameterToolIds,
   selectWholePackage,
   toggleTool,
   toSelectValue,
+  toSliderValue,
   toolSelectionFromRows,
   toolSelectionToRows,
   unselectToolUnderWholePackage,
   unselectWholePackage,
   validateAgentForm,
+  validateAgentStep,
   type AgentFormState,
+  type AgentFormStep,
   type AgentRequestBody,
   type AgentToolSelection,
+  type SliderField,
 }
