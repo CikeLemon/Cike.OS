@@ -5,7 +5,7 @@ import { Pencil, Plus, Search, Trash } from '@lucide/vue'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
-import AgentFormDialog from '@/components/agents/AgentFormDialog.vue'
+import AgentFormSheet from '@/components/agents/AgentFormSheet.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -207,7 +207,7 @@ onMounted(() => {
 
     <TablePagination v-model:page="page" :page-size="PAGE_SIZE" :total="total" @update:page="load" />
 
-    <AgentFormDialog v-model:open="dialogOpen" :agent="editing" :tool-options="toolOptions" @saved="onSaved" />
+    <AgentFormSheet v-model:open="dialogOpen" :agent="editing" :tool-options="toolOptions" @saved="onSaved" />
     <DeleteConfirmDialog
       :open="deleting !== null"
       title="删除 Agent"

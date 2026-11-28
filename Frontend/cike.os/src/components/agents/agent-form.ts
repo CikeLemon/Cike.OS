@@ -43,18 +43,17 @@ interface AgentFormState {
 /** 新建 / 更新的请求体同形（没有不可变字段） */
 type AgentRequestBody = CreateAgentDto & UpdateAgentDto
 
-/** 表单的三个步骤：① 基本信息 ② 模型选项 ③ 绑定工具 */
+/** 表单的两个步骤：① 基本信息（含模型选项）② 绑定工具 */
 const AGENT_FORM_STEP = {
   Basic: 1,
-  Options: 2,
-  Tools: 3,
+  Tools: 2,
 } as const
 
 type AgentFormStep = (typeof AGENT_FORM_STEP)[keyof typeof AGENT_FORM_STEP]
 
-const AGENT_FORM_STEPS: readonly AgentFormStep[] = [AGENT_FORM_STEP.Basic, AGENT_FORM_STEP.Options, AGENT_FORM_STEP.Tools]
+const AGENT_FORM_STEPS: readonly AgentFormStep[] = [AGENT_FORM_STEP.Basic, AGENT_FORM_STEP.Tools]
 
-/** 滚动块一行的四个有界参数：顺序与标签；范围与第 ② 步校验同源 */
+/** 滚动块一行的四个有界参数：顺序与标签；范围与第 ① 步校验同源 */
 const SLIDER_FIELDS = [
   { field: 'temperature', label: '温度' },
   { field: 'topP', label: 'TopP' },
@@ -295,19 +294,17 @@ function agentFormToUpdateBody(form: AgentFormState): UpdateAgentDto {
   return agentFormToBody(form)
 }
 
-/** 与后端 CreateAgentDtoValidator 一致的请求级校验，按步拆开；名称是否重名、引用是否存在由后端裁决 */
+/** 与后端 CreateAgentDtoValidator 一致的请求级校验，按步拆开（① 基本信息 + 模型选项全在这里，② 工具可选没有规则）；名称是否重名、引用是否存在由后端裁决 */
 function validateAgentStep(form: AgentFormState, step: AgentFormStep): Record<string, string> {
   const errors: Record<string, string> = {}
-  if (step === AGENT_FORM_STEP.Basic) {
-    const name = form.name.trim()
-    const description = form.description.trim()
-    if (!name) errors.name = '请填写名称。'
-    else if (name.length > 128) errors.name = '名称不能超过 128 个字符。'
-    if (description.length > 512) errors.description = '描述不能超过 512 个字符。'
-    if (!form.instructions.trim()) errors.instructions = '请填写指令。'
-    return errors
-  }
-  if (step !== AGENT_FORM_STEP.Options) return errors
+  if (step === AGENT_FORM_STEP.Tools) return errors
+
+  const name = form.name.trim()
+  const description = form.description.trim()
+  if (!name) errors.name = '请填写名称。'
+  else if (name.length > 128) errors.name = '名称不能超过 128 个字符。'
+  if (description.length > 512) errors.description = '描述不能超过 512 个字符。'
+  if (!form.instructions.trim()) errors.instructions = '请填写指令。'
 
   for (const { field, label } of SLIDER_FIELDS) {
     const [min, max] = SLIDER_RANGES[field]
@@ -343,7 +340,7 @@ function validateAgentStep(form: AgentFormState, step: AgentFormStep): Record<st
   return errors
 }
 
-/** 全量校验 = 三步结果合并 */
+/** 全量校验 = 各步结果合并 */
 function validateAgentForm(form: AgentFormState): Record<string, string> {
   return Object.assign({}, ...AGENT_FORM_STEPS.map(step => validateAgentStep(form, step)))
 }

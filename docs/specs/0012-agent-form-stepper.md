@@ -1,6 +1,7 @@
-# Spec: Agent 表单改三步向导（Stepper）与模型选项滚动块排版
+# Spec: Agent 表单改 Stepper 向导与模型选项滚动块排版
 
 > Triage: `ready-for-agent`
+> **修订（2026-11-28 第二版，以文末「修订：抽屉 + 两步」为准）**：用户看过三步对话框的实现后要求改成右侧抽屉、三步并为两步（① 基本信息 + 模型选项 ② 绑定工具）；下文正文为第一版原稿，保留作设计来源。
 > 术语遵循根 `CONTEXT.md`（Agent、模型选项、工具、工具包、用户工具配置、工具参数）；Agent 不绑模型、工具绑定单表见 ADR 0008；Agent 表单的既有行为见 spec 0010 与 0011。本 spec 修订 `Frontend/cike.os/AGENTS.md`「对话框里的步骤切换」一条（原文「多步表单用可点击的步骤标题，不是向导控件」作废）。
 > 2026-11-28 经设计访谈定稿。仓库现状：Agent 新建 / 编辑弹窗分两步（① 基本信息 ② 工具包），步骤头是两个 `bg-primary` 填充的按钮，看起来像页签；第一步里塞着名称 / 描述 / 指令 + 五个模型选项输入框 + 默认折叠的「高级配置」，有界的数值参数（温度 / TopP / 惩罚）只能敲数字。本 spec 是实现的唯一标准，纯前端改动，后端契约不变。
 
@@ -153,3 +154,18 @@
   - 走查两轮（Browser 子代理，截图 `Logs/walkthrough-agent-stepper-*.png`）：第一轮 20 项中 3 项缺陷——未到达步的标题没置灰、分隔线高度 0 不可见、`AgentSliderField` 因 `Input type=number` 吐 number 触发 Vue prop 类型警告；均已修（标题加 `group-data-[disabled]:text-muted-foreground`、分隔线加 `h-px`、子组件用 `:model-value` + `String(v)` 回写），并顺手修了「清掉非法值后红字残留」「出错字段不在可视区」。第二轮 5 项全过，控制台 0 warn。
   - 文档：`Frontend/cike.os/AGENTS.md`「对话框里的步骤切换」一条改为 Stepper 向导式，新增 Stepper 生成物三个坑、Slider 用法约束，number 输入一条补子组件回写规则。
   - 验收：`vue-tsc` 0 错、vitest 57/57、`pnpm build` 通过；后端零改动。
+
+## 修订：抽屉 + 两步（2026-11-28 第二版，已实施）
+
+用户看过第一版（三步居中对话框）后要求：改成抽屉、步骤并为两步、每一步点「下一步」都要触发必填校验。终态：
+
+| 项 | 第一版 | 第二版（现行） |
+|---|---|---|
+| 容器 | 居中 `Dialog`（`sm:max-w-3xl`） | 右侧抽屉 `Sheet`（`sm:max-w-3xl`，结构同工具编辑抽屉：Header / 固定不滚的步骤条区 / 可滚表单 / `SheetFooter`），组件改名 `AgentFormSheet.vue` |
+| 步骤 | ① 基本信息 ② 模型选项 ③ 绑定工具 | ① 基本信息（含模型选项） ② 绑定工具；模型选项作为第 ① 步内的小节，子分组用小号灰标题 |
+| 校验 | 下一步校验当前步；保存全量 | 不变：第 ① 步「下一步」触发名称 / 指令与模型选项的全部规则；第 ② 步没有必填项（用户明确：工具不选也能保存），「保存」仍跑全量校验 |
+| 导航 | 已访问步可点、编辑态全开、保存中不切 | 不变 |
+
+- `AGENT_FORM_STEP` 收为 `Basic` / `Tools` 两值，`validateAgentStep` 第 ① 步承载全部规则、第 ② 步恒为空；vitest 用例同步改写，57/57。
+- 走查（Browser 子代理，截图 `Logs/walkthrough-agent-sheet-*.png`）12 项全过：抽屉贴右全高、步骤条居中 `max-w-sm`、表单区在步骤条与页脚之间可滚、页脚不随滚动、空名称不放行、JSON Schema 出错自动滚入、第 ② 步不选工具可保存、编辑态切步与出错回跳、控制台 0 warn。
+- `Frontend/cike.os/AGENTS.md`「多步表单」一条改为「右侧抽屉 + Stepper 向导式」，先例改指 `AgentFormSheet.vue`。

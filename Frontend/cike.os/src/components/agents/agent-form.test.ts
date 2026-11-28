@@ -236,42 +236,32 @@ describe('agent-form', () => {
     expect(validateAgentForm(ok)).toEqual({})
   })
 
-  it('按步校验：① 只报基本信息，② 只报模型选项，③ 没有规则；全量 = 三步合并', () => {
+  it('按步校验：① 报基本信息与模型选项的全部规则，② 工具可选没有规则；全量 = 各步合并', () => {
     expect(validateAgentStep(validForm(), AGENT_FORM_STEP.Tools)).toEqual({})
+    // 第 ② 步对一个全空的表单也不报错：工具不是必填
+    expect(validateAgentStep(emptyAgentForm(), AGENT_FORM_STEP.Tools)).toEqual({})
 
-    // 第 ① 步只看名称 / 描述 / 指令，模型选项再乱也不在这里报
-    const basic = validForm()
-    basic.name = ''
-    basic.instructions = ' '
-    basic.description = '描'.repeat(513)
-    basic.temperature = '3'
-    expect(Object.keys(validateAgentStep(basic, AGENT_FORM_STEP.Basic)).sort()).toEqual(['description', 'instructions', 'name'])
-
-    // 第 ② 步对空表单不报错（全部可空）
-    expect(validateAgentStep(emptyAgentForm(), AGENT_FORM_STEP.Options)).toEqual({})
-
-    const options = validForm()
-    options.name = ''
-    options.topK = '0'
-    options.maxOutputTokens = 'abc'
-    options.frequencyPenalty = '-2.5'
-    options.presencePenalty = '2.1'
-    options.seed = '-1'
-    options.stopSequences = ['']
-    options.responseFormatType = 2
-    options.jsonSchemaDescriptor = '{not json'
-    const stepErrors = validateAgentStep(options, AGENT_FORM_STEP.Options)
-    expect(Object.keys(stepErrors).sort()).toEqual(
-      ['frequencyPenalty', 'jsonSchemaDescriptor', 'maxOutputTokens', 'presencePenalty', 'seed', 'stopSequences', 'topK'].sort(),
+    const form = validForm()
+    form.name = ''
+    form.instructions = ' '
+    form.description = '描'.repeat(513)
+    form.temperature = '3'
+    form.topP = '-0.1'
+    form.topK = '0'
+    form.maxOutputTokens = 'abc'
+    form.frequencyPenalty = '-2.5'
+    form.presencePenalty = '2.1'
+    form.seed = '-1'
+    form.stopSequences = ['', 'x'.repeat(65)]
+    form.responseFormatType = 2
+    form.jsonSchemaDescriptor = '{not json'
+    expect(Object.keys(validateAgentStep(form, AGENT_FORM_STEP.Basic)).sort()).toEqual(
+      ['description', 'frequencyPenalty', 'instructions', 'jsonSchemaDescriptor', 'maxOutputTokens', 'name', 'presencePenalty', 'seed', 'stopSequences', 'temperature', 'topK', 'topP'].sort(),
     )
 
-    // 全量 = 三步合并
-    const merged = {
-      ...validateAgentStep(options, AGENT_FORM_STEP.Basic),
-      ...validateAgentStep(options, AGENT_FORM_STEP.Options),
-      ...validateAgentStep(options, AGENT_FORM_STEP.Tools),
-    }
-    expect(validateAgentForm(options)).toEqual(merged)
+    // 全量 = 各步合并
+    const merged = { ...validateAgentStep(form, AGENT_FORM_STEP.Basic), ...validateAgentStep(form, AGENT_FORM_STEP.Tools) }
+    expect(validateAgentForm(form)).toEqual(merged)
   })
 
   it('滑块 ↔ 表单值：空 / 非数字 / 越界不产生滑块位置；拖动得到的值按步进取整到一位小数', () => {
