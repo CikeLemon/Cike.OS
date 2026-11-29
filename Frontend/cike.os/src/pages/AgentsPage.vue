@@ -1,21 +1,20 @@
 <script setup lang="ts">
 import type { AgentDetailDto, AgentItemDto, AgentToolPackageOptionItemDto } from '@/api'
 import { deleteApiV1AgentsById, getApiV1AgentsById, getApiV1AgentsPagedList, getApiV1AgentsToolOptions, getApiV1UserToolConfigurationsToolOptions } from '@/api'
-import { Pencil, Plus, Search, Trash } from '@lucide/vue'
+import { Plus, Search } from '@lucide/vue'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
+import AgentCard from '@/components/agents/AgentCard.vue'
 import AgentFormSheet from '@/components/agents/AgentFormSheet.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import DeleteConfirmDialog from '@/components/shared/DeleteConfirmDialog.vue'
 import TablePagination from '@/components/shared/TablePagination.vue'
 import { getErrorMessage } from '@/lib/errors'
-import { formatDateTime } from '@/lib/format'
 
-const PAGE_SIZE = 10
+const PAGE_SIZE = 12
 
 const router = useRouter()
 
@@ -165,44 +164,15 @@ onMounted(() => {
       </Button>
     </div>
 
-    <div class="overflow-hidden rounded-lg border">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead class="w-56">名称</TableHead>
-            <TableHead>描述</TableHead>
-            <TableHead class="w-44">创建时间</TableHead>
-            <TableHead class="w-44">更新时间</TableHead>
-            <TableHead class="w-28 text-right">操作</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          <template v-if="loading">
-            <TableRow v-for="i in 5" :key="i">
-              <TableCell colspan="5"><Skeleton class="h-5 w-1/2" /></TableCell>
-            </TableRow>
-          </template>
-          <TableEmpty v-else-if="items.length === 0" :colspan="5">
-            {{ hasFilters ? '没有符合条件的 Agent。' : 'Agent 为空，点击右上角新建。' }}
-          </TableEmpty>
-          <TableRow v-for="agent in items" v-else :key="agent.id">
-            <TableCell class="font-medium">{{ agent.name }}</TableCell>
-            <TableCell class="text-muted-foreground max-w-md truncate">{{ agent.description || '—' }}</TableCell>
-            <TableCell class="text-muted-foreground">{{ formatDateTime(agent.createdAt) }}</TableCell>
-            <TableCell class="text-muted-foreground">{{ formatDateTime(agent.updatedAt) }}</TableCell>
-            <TableCell class="text-right">
-              <div class="flex justify-end gap-1">
-                <Button size="icon-sm" variant="ghost" aria-label="编辑" :disabled="detailBusy" @click="openEdit(agent)">
-                  <Pencil />
-                </Button>
-                <Button size="icon-sm" variant="ghost" aria-label="删除" @click="openDelete(agent)">
-                  <Trash />
-                </Button>
-              </div>
-            </TableCell>
-          </TableRow>
-        </TableBody>
-      </Table>
+    <!-- 卡片网格：每个 Agent 一张 -->
+    <div v-if="loading" class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      <Skeleton v-for="i in 6" :key="i" class="h-40 rounded-xl" />
+    </div>
+    <div v-else-if="items.length === 0" class="text-muted-foreground rounded-lg border border-dashed p-10 text-center text-sm">
+      {{ hasFilters ? '没有符合条件的 Agent。' : 'Agent 为空，点击右上角新建。' }}
+    </div>
+    <div v-else class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      <AgentCard v-for="agent in items" :key="agent.id" :item="agent" :edit-busy="detailBusy" @edit="openEdit" @remove="openDelete" />
     </div>
 
     <TablePagination v-model:page="page" :page-size="PAGE_SIZE" :total="total" @update:page="load" />

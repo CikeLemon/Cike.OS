@@ -21,7 +21,10 @@ public class SkillPackageTests : IClassFixture<CikeOSTestHost>
 
     private static MemoryStream StreamOf(byte[] bytes) => new(bytes);
 
-    /// <summary>相对路径 skills/{tenant}/{guid} → 物理路径 {RootPath}/{tenant}/{guid}</summary>
+    /// <summary>上传到固定编码 pkg/search 下，返回 Command 供断言 Directory。</summary>
+    private static UploadSkillPackageCommand Upload(byte[] zip, string toolCode = "search") => new(StreamOf(zip), "pkg", toolCode);
+
+    /// <summary>相对路径 skills/{tenant}/{pkg}/{tool} → 物理路径 {RootPath}/{tenant}/{pkg}/{tool}</summary>
     private string PhysicalOf(string directory) => Path.Combine(_host.SkillRootPath, directory["skills/".Length..]);
 
     private int CountDirectories()
@@ -32,12 +35,12 @@ public class SkillPackageTests : IClassFixture<CikeOSTestHost>
     }
 
     [Fact]
-    public async Task Upload_ValidZip_ReturnsRelativeDirectory_AndExtractsFiles()
+    public async Task Upload_SkillMdAtZipRoot_ReturnsCodeBasedDirectory_AndExtractsFiles()
     {
-        var command = new UploadSkillPackageCommand(StreamOf(ZipHelper.CreateSkillPackage()));
+        var command = Upload(ZipHelper.CreateSkillPackage());
         await _host.PublishAsync(command);
 
-        Assert.Matches(@"^skills/0/[0-9a-f]{32}$", command.Directory);
+        Assert.Equal("skills/0/pkg/search", command.Directory);
 
         var physical = PhysicalOf(command.Directory!);
         Assert.True(File.Exists(Path.Combine(physical, "SKILL.md")));
@@ -45,34 +48,59 @@ public class SkillPackageTests : IClassFixture<CikeOSTestHost>
     }
 
     [Fact]
+    public async Task Upload_ZippedSkillDirectory_StripsWrapper_AndPutsSkillMdAtDirectoryRoot()
+    {
+        var command = Upload(ZipHelper.Create(
+            ("my-skill/SKILL.md", "# wrapped"),
+            ("my-skill/scripts/run.py", "print('hello')")));
+        await _host.PublishAsync(command);
+
+        Assert.Equal("skills/0/pkg/search", command.Directory);
+
+        var physical = PhysicalOf(command.Directory!);
+        Assert.True(File.Exists(Path.Combine(physical, "SKILL.md")));
+        Assert.True(File.Exists(Path.Combine(physical, "scripts", "run.py")));
+        Assert.False(Directory.Exists(Path.Combine(physical, "my-skill")));
+    }
+
+    [Fact]
+    public async Task Upload_SkillMdNestedTwoLevels_Throws()
+    {
+        var command = Upload(ZipHelper.Create(("wrapped/inner/SKILL.md", "# nested")));
+        await Assert.ThrowsAsync<UserFriendlyException>(() => _host.PublishAsync(command));
+    }
+
+    [Fact]
+    public async Task Upload_TwoSkillDirectories_Throws()
+    {
+        var command = Upload(ZipHelper.Create(
+            ("a/SKILL.md", "# a"),
+            ("b/SKILL.md", "# b")));
+        await Assert.ThrowsAsync<UserFriendlyException>(() => _host.PublishAsync(command));
+    }
+
+    [Fact]
     public async Task Upload_MissingSkillMd_Throws_AndLeavesNoDirectory()
     {
         var before = CountDirectories();
 
-        var command = new UploadSkillPackageCommand(StreamOf(ZipHelper.Create(("README.md", "no skill here"))));
+        var command = Upload(ZipHelper.Create(("README.md", "no skill here")));
         await Assert.ThrowsAsync<UserFriendlyException>(() => _host.PublishAsync(command));
 
         Assert.Equal(before, CountDirectories());
     }
 
     [Fact]
-    public async Task Upload_NestedSkillMdOnly_Throws()
-    {
-        var command = new UploadSkillPackageCommand(StreamOf(ZipHelper.Create(("wrapped/SKILL.md", "# nested"))));
-        await Assert.ThrowsAsync<UserFriendlyException>(() => _host.PublishAsync(command));
-    }
-
-    [Fact]
     public async Task Upload_EmptyZip_Throws()
     {
-        var command = new UploadSkillPackageCommand(StreamOf(ZipHelper.Create()));
+        var command = Upload(ZipHelper.Create());
         await Assert.ThrowsAsync<UserFriendlyException>(() => _host.PublishAsync(command));
     }
 
     [Fact]
     public async Task Upload_InvalidZip_Throws()
     {
-        var command = new UploadSkillPackageCommand(StreamOf([1, 2, 3, 4, 5, 6, 7, 8]));
+        var command = Upload([1, 2, 3, 4, 5, 6, 7, 8]);
         await Assert.ThrowsAsync<UserFriendlyException>(() => _host.PublishAsync(command));
     }
 
@@ -84,7 +112,7 @@ public class SkillPackageTests : IClassFixture<CikeOSTestHost>
             ("SKILL.md", "# skill"),
             ("../evil.txt", "pwned"));
 
-        var command = new UploadSkillPackageCommand(StreamOf(bytes));
+        var command = Upload(bytes);
         await Assert.ThrowsAsync<UserFriendlyException>(() => _host.PublishAsync(command));
 
         Assert.Equal(before, CountDirectories());
@@ -97,8 +125,34 @@ public class SkillPackageTests : IClassFixture<CikeOSTestHost>
         var big = ZipHelper.Create(("SKILL.md", ZipHelper.RandomText(4096)));
         Assert.True(big.Length > 1024);
 
-        var command = new UploadSkillPackageCommand(StreamOf(big));
+        var command = Upload(big);
         await Assert.ThrowsAsync<UserFriendlyException>(() => _host.PublishAsync(command));
+    }
+
+    [Theory]
+    [InlineData("../search")]
+    [InlineData("nested/search")]
+    [InlineData("")]
+    public async Task Upload_CodeNotUsableAsDirectoryName_Throws_AndWritesNothing(string toolCode)
+    {
+        var before = CountDirectories();
+
+        var command = Upload(ZipHelper.CreateSkillPackage(), toolCode);
+        await Assert.ThrowsAsync<UserFriendlyException>(() => _host.PublishAsync(command));
+
+        Assert.Equal(before, CountDirectories());
+    }
+
+    [Fact]
+    public async Task Upload_SameCodesAgain_OverwritesExistingDirectory()
+    {
+        var first = Upload(ZipHelper.CreateSkillPackage("v1"));
+        await _host.PublishAsync(first);
+        var second = Upload(ZipHelper.CreateSkillPackage("v2"));
+        await _host.PublishAsync(second);
+
+        Assert.Equal(first.Directory, second.Directory);
+        Assert.Contains("v2", await File.ReadAllTextAsync(Path.Combine(PhysicalOf(second.Directory!), "SKILL.md")));
     }
 
     [Fact]
@@ -107,7 +161,7 @@ public class SkillPackageTests : IClassFixture<CikeOSTestHost>
         var categoryId = await TestDataFactory.CreateCategoryAsync(_host, $"技能分类-{Guid.NewGuid():N}");
         var packageId = await TestDataFactory.CreatePackageAsync(_host, categoryId);
 
-        var upload = new UploadSkillPackageCommand(StreamOf(ZipHelper.CreateSkillPackage()));
+        var upload = Upload(ZipHelper.CreateSkillPackage(), "delete-me");
         await _host.PublishAsync(upload);
 
         var toolId = await TestDataFactory.CreateToolAsync(_host, packageId, type: ToolType.Skill, skillDirectory: upload.Directory!);
@@ -125,9 +179,9 @@ public class SkillPackageTests : IClassFixture<CikeOSTestHost>
         var categoryId = await TestDataFactory.CreateCategoryAsync(_host, $"技能分类-{Guid.NewGuid():N}");
         var packageId = await TestDataFactory.CreatePackageAsync(_host, categoryId);
 
-        var first = new UploadSkillPackageCommand(StreamOf(ZipHelper.CreateSkillPackage("v1")));
+        var first = Upload(ZipHelper.CreateSkillPackage("v1"), "old-code");
         await _host.PublishAsync(first);
-        var second = new UploadSkillPackageCommand(StreamOf(ZipHelper.CreateSkillPackage("v2")));
+        var second = Upload(ZipHelper.CreateSkillPackage("v2"), "new-code");
         await _host.PublishAsync(second);
 
         var toolId = await TestDataFactory.CreateToolAsync(_host, packageId, type: ToolType.Skill, skillDirectory: first.Directory!);
@@ -153,7 +207,7 @@ public class SkillPackageTests : IClassFixture<CikeOSTestHost>
         var categoryId = await TestDataFactory.CreateCategoryAsync(_host, $"技能分类-{Guid.NewGuid():N}");
         var packageId = await TestDataFactory.CreatePackageAsync(_host, categoryId);
 
-        var upload = new UploadSkillPackageCommand(StreamOf(ZipHelper.CreateSkillPackage()));
+        var upload = Upload(ZipHelper.CreateSkillPackage(), "keep-me");
         await _host.PublishAsync(upload);
 
         var toolId = await TestDataFactory.CreateToolAsync(_host, packageId, type: ToolType.Skill, skillDirectory: upload.Directory!);
@@ -173,7 +227,7 @@ public class SkillPackageTests : IClassFixture<CikeOSTestHost>
     [Fact]
     public async Task Delete_UnknownOrForeignDirectory_DoesNotThrow_AndDeletesNothing()
     {
-        var upload = new UploadSkillPackageCommand(StreamOf(ZipHelper.CreateSkillPackage()));
+        var upload = Upload(ZipHelper.CreateSkillPackage(), "foreign");
         await _host.PublishAsync(upload);
         var physical = PhysicalOf(upload.Directory!);
         Assert.True(Directory.Exists(physical));
@@ -181,10 +235,11 @@ public class SkillPackageTests : IClassFixture<CikeOSTestHost>
         using var scope = _host.CreateScope();
         var storage = scope.ServiceProvider.GetRequiredService<ISkillPackageStorage>();
 
-        // 不存在 / 根目录 / 租户目录 / 逃逸路径：静默
-        await storage.DeleteAsync("skills/0/not-exist", 0);
+        // 不存在 / 根目录 / 租户目录 / 工具包目录 / 逃逸路径：静默
+        await storage.DeleteAsync("skills/0/pkg/not-exist", 0);
         await storage.DeleteAsync("skills/", 0);
         await storage.DeleteAsync("skills/0/", 0);
+        await storage.DeleteAsync("skills/0/pkg", 0);
         await storage.DeleteAsync("skills/0/../1", 0);
         await storage.DeleteAsync("outside/0/escape", 0);
         // 跨租户：租户 1 不能删租户 0 的目录

@@ -121,4 +121,26 @@
   body {
     @apply bg-background text-foreground;
   }
+
+  /* 全局滚动条：细、跟随主题、轨道透明；webkit 规则只在不支持标准属性的浏览器生效 */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklch, var(--muted-foreground) 40%, transparent) transparent;
+  }
+  @supports not (scrollbar-width: thin) {
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: color-mix(in oklch, var(--muted-foreground) 40%, transparent);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: color-mix(in oklch, var(--muted-foreground) 60%, transparent);
+    }
+  }
 }

@@ -263,7 +263,13 @@ onMounted(loadAll)
     </template>
 
     <ToolPackageFormDialog v-model:open="editPackageOpen" :categories="categories" :tool-package="toolPackage" @saved="loadAll" />
-    <ToolEditSheet v-model:open="toolSheetOpen" :tool-package-id="packageId" :tool="editingTool" @saved="onToolSaved" />
+    <ToolEditSheet
+      v-model:open="toolSheetOpen"
+      :tool-package-id="packageId"
+      :tool-package-code="toolPackage?.code ?? ''"
+      :tool="editingTool"
+      @saved="onToolSaved"
+    />
 
     <DeleteConfirmDialog
       :open="deletingTool !== null"

@@ -9,6 +9,6 @@ public class SkillPackageCommandHandler(ISkillPackageStorage storage, ICurrentTe
     [LocalEventHandler]
     public async Task UploadAsync(UploadSkillPackageCommand command, CancellationToken cancellationToken = default)
     {
-        command.Directory = await storage.SaveAsync(command.Content, currentTenant.Id, cancellationToken);
+        command.Directory = await storage.SaveAsync(command.Content, currentTenant.Id, command.ToolPackageCode, command.ToolCode, cancellationToken);
     }
 }

@@ -7,8 +7,9 @@ using System.IO.Compression;
 namespace Cike.OS.Application.SkillPackages;
 
 /// <summary>
-/// 本地磁盘技能包存储：zip 解压到 <c>{RootPath}/{tenantId}/{guid}</c>，
-/// 先解压到临时目录再整体移动，任一校验失败不留残留。
+/// 本地磁盘技能包存储：zip 解压到 <c>{RootPath}/{tenantId}/{toolPackageCode}/{toolCode}</c>，
+/// 目录第一层就是 SKILL.md（整个 skill 目录打包上传的会剥掉外层目录）。
+/// 先解压到临时目录再整体移动，任一校验失败不留残留；同编码重传覆盖原目录。
 /// </summary>
 public class LocalSkillPackageStorage : ISkillPackageStorage, ITransientDependency
 {
@@ -21,23 +22,33 @@ public class LocalSkillPackageStorage : ISkillPackageStorage, ITransientDependen
         _logger = logger;
     }
 
-    public async Task<string> SaveAsync(Stream zipContent, long tenantId, CancellationToken cancellationToken = default)
+    public async Task<string> SaveAsync(Stream zipContent, long tenantId, string toolPackageCode, string toolCode, CancellationToken cancellationToken = default)
     {
         var rootPath = Path.GetFullPath(_options.RootPath);
         Directory.CreateDirectory(rootPath);
 
-        var directoryName = Guid.NewGuid().ToString("N");
-        var finalDirectory = Path.Combine(rootPath, tenantId.ToString(), directoryName);
-        var tempDirectory = Path.Combine(rootPath, tenantId.ToString(), directoryName + ".tmp");
+        var tenantRoot = Path.Combine(rootPath, tenantId.ToString());
+        var finalDirectory = Path.GetFullPath(Path.Combine(tenantRoot, toolPackageCode, toolCode));
+        // 编码直接当目录名：拼出来必须正好是租户目录下的两级，含分隔符 / .. / 非法文件名字符的编码会写到别的位置
+        if (!string.Equals(Path.GetDirectoryName(Path.GetDirectoryName(finalDirectory)), tenantRoot, StringComparison.Ordinal)
+            || toolPackageCode.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
+            || toolCode.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        {
+            throw new UserFriendlyException("工具包编码与工具编码必须是合法的目录名（不能为空，不能含路径分隔符或特殊字符）。");
+        }
+
+        var tempDirectory = finalDirectory + ".tmp";
 
         try
         {
             using var archive = OpenArchive(zipContent);
-            ValidateArchive(archive);
+            ValidateExpandedSize(archive);
+            var contentPrefix = ResolveContentPrefix(archive);
 
             Directory.CreateDirectory(tempDirectory);
-            await ExtractAsync(archive, tempDirectory, cancellationToken);
+            await ExtractAsync(archive, contentPrefix, tempDirectory, cancellationToken);
 
+            TryDeleteDirectory(finalDirectory);
             Directory.CreateDirectory(Path.GetDirectoryName(finalDirectory)!);
             Directory.Move(tempDirectory, finalDirectory);
         }
@@ -47,7 +58,7 @@ public class LocalSkillPackageStorage : ISkillPackageStorage, ITransientDependen
             throw;
         }
 
-        return Path.Combine(_options.RootName, tenantId.ToString(), directoryName).Replace('\\', '/');
+        return Path.Combine(_options.RootName, tenantId.ToString(), toolPackageCode, toolCode).Replace('\\', '/');
     }
 
     public Task DeleteAsync(string directory, long tenantId, CancellationToken cancellationToken = default)
@@ -82,7 +93,7 @@ public class LocalSkillPackageStorage : ISkillPackageStorage, ITransientDependen
         }
     }
 
-    private void ValidateArchive(ZipArchive archive)
+    private void ValidateExpandedSize(ZipArchive archive)
     {
         if (archive.Entries.Count == 0)
         {
@@ -90,8 +101,6 @@ public class LocalSkillPackageStorage : ISkillPackageStorage, ITransientDependen
         }
 
         var totalExpanded = 0L;
-        var hasEntryFile = false;
-
         foreach (var entry in archive.Entries)
         {
             totalExpanded += entry.Length;
@@ -99,21 +108,43 @@ public class LocalSkillPackageStorage : ISkillPackageStorage, ITransientDependen
             {
                 throw new UserFriendlyException($"技能包解压后超过大小上限（{_options.MaxExpandedBytes / 1024 / 1024} MB）。");
             }
-
-            var rootEntryName = entry.FullName.Split('/')[0];
-            if (string.Equals(rootEntryName, _options.EntryFileName, StringComparison.OrdinalIgnoreCase))
-            {
-                hasEntryFile = true;
-            }
-        }
-
-        if (!hasEntryFile)
-        {
-            throw new UserFriendlyException($"技能包根目录必须包含 {_options.EntryFileName}。");
         }
     }
 
-    private static async Task ExtractAsync(ZipArchive archive, string destination, CancellationToken cancellationToken)
+    /// <summary>
+    /// 定位技能内容根：zip 根直接有 SKILL.md 返回 ""；整个 skill 目录打包（只套一层目录）返回 "dir/"，解压时剥掉。
+    /// 找不到（含套了两层以上）或出现多个候选都拒绝。
+    /// </summary>
+    private string ResolveContentPrefix(ZipArchive archive)
+    {
+        var prefixes = archive.Entries
+            .Select(entry => entry.FullName)
+            .Where(IsEntryFile)
+            .Select(name => name[..^_options.EntryFileName.Length])
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        return prefixes.Count switch
+        {
+            0 => throw new UserFriendlyException($"技能包根目录必须包含 {_options.EntryFileName}（或只套一层技能目录）。"),
+            > 1 => throw new UserFriendlyException("技能包只能包含一个技能目录。"),
+            _ => prefixes[0],
+        };
+    }
+
+    /// <summary>SKILL.md 本身，或 唯一一层目录/SKILL.md</summary>
+    private bool IsEntryFile(string fullName)
+    {
+        if (fullName.Equals(_options.EntryFileName, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return fullName.Count(c => c == '/') == 1
+            && fullName.EndsWith("/" + _options.EntryFileName, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static async Task ExtractAsync(ZipArchive archive, string contentPrefix, string destination, CancellationToken cancellationToken)
     {
         var destinationRoot = Path.GetFullPath(destination)
             .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
@@ -122,8 +153,14 @@ public class LocalSkillPackageStorage : ISkillPackageStorage, ITransientDependen
         {
             cancellationToken.ThrowIfCancellationRequested();
 
+            // 只解压内容根下的条目，并剥掉内容根前缀
+            if (!entry.FullName.StartsWith(contentPrefix, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
             // zip-slip 防护：规范化后的完整路径必须落在目标目录内
-            var fullPath = Path.GetFullPath(Path.Combine(destination, entry.FullName));
+            var fullPath = Path.GetFullPath(Path.Combine(destination, entry.FullName[contentPrefix.Length..]));
             if (!fullPath.StartsWith(destinationRoot, StringComparison.Ordinal) && fullPath != destinationRoot.TrimEnd(Path.DirectorySeparatorChar))
             {
                 throw new UserFriendlyException($"技能包包含非法路径：{entry.FullName}");
@@ -143,8 +180,8 @@ public class LocalSkillPackageStorage : ISkillPackageStorage, ITransientDependen
     }
 
     /// <summary>
-    /// 把相对目录还原为物理路径；只接受 <c>{RootName}/{tenantId}/{guid}</c> 且租户段与 <paramref name="tenantId"/> 一致，
-    /// 根目录、租户目录、跨租户、含 .. 或逃出根目录的一律返回 null（避免删除整根 / 整租户 / 跨租户）。
+    /// 把相对目录还原为物理路径；只接受 <c>{RootName}/{tenantId}/{toolPackageCode}/{toolCode}</c> 且租户段与 <paramref name="tenantId"/> 一致，
+    /// 根目录、租户目录、工具包目录、跨租户、含 .. 或逃出根目录的一律返回 null（避免删除整根 / 整租户 / 跨租户）。
     /// </summary>
     private string? ResolvePhysicalPath(string directory, long tenantId)
     {
@@ -162,7 +199,7 @@ public class LocalSkillPackageStorage : ISkillPackageStorage, ITransientDependen
 
         var relative = normalized[prefix.Length..];
         var segments = relative.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        if (segments.Length != 2 || relative.Contains("..", StringComparison.Ordinal) || segments[0] != tenantId.ToString())
+        if (segments.Length != 3 || relative.Contains("..", StringComparison.Ordinal) || segments[0] != tenantId.ToString())
         {
             return null;
         }

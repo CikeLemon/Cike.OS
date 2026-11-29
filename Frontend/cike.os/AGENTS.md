@@ -99,7 +99,8 @@ if (error) toast.error(getErrorMessage(error))
 - **组件命名模式**：表单类独立成 `*Form.vue`，对话框类独立成 `*Dialog.vue` / `*Modal.vue`（确认框用 shadcn-vue 的 `AlertDialog`），不内联在页面或其它组件里。
 - **列表页的排序与时间列**：
   - 分页列表默认传 `Sorting: 'UpdatedAt desc'`（最近更新的在最前），由前端传、不烤进后端；表单里用来挑条目的下拉 / 选择器不在此列，按名称排。
-  - 实体列表页（模型提供方、工具包、标签、工具包分类）一律同时显示「创建时间」「更新时间」两列，放在操作列前，用 `lib/format.ts` 的 `formatDateTime`。聚合内子项表（提供方表单里的模型、工具包详情里的工具）不加——它们随父级一起维护，不是独立的实体列表页。
+  - 实体列表页的时间显示按形态区分（2026-11-29 Agent 列表改卡片时定稿）：**表格列表**（模型提供方、工具包、标签、工具包分类）同时显示「创建时间」「更新时间」两列，放在操作列前；**卡片列表**（Agent）只显示更新时间，放卡片底部小字「更新于 …」。都用 `lib/format.ts` 的 `formatDateTime`。聚合内子项表（提供方表单里的模型、工具包详情里的工具）不加——它们随父级一起维护，不是独立的实体列表页。
+  - 卡片列表沿工具参数页先例：`grid gap-4 md:grid-cols-2 xl:grid-cols-3`、每页 12、骨架 6 张 `h-40`、空态虚线框；卡片是独立业务组件（`components/<模块>/XxxCard.vue`），页面只管网格 / 骨架 / 空态 / 分页；操作按钮放 `CardFooter` 右侧、ghost 带文字。
 - **图标只用 `@lucide/vue`**：本项目依赖的是 `@lucide/vue`，禁止引入 `lucide-vue-next` 或其它图标库（两者包名 / API 不同，混用会重复打包）。
 - **shadcn-vue `Select` 的两条硬规则**（2026-11-27 Agent 表单走查实测）：① `SelectItem` 的 `value` 不能是空串（reka-ui 把空串保留给清除选择，传空串整组下拉卡死）——可空字段统一用 `lib/agent-options.ts` 的 `SELECT_UNSET` 哨兵表示「不设置」，表单状态 ↔ 下拉值用 `toSelectValue` / `fromSelectValue` 互转；② `SelectItem` 的 `value` 与 `v-model` 的类型必须一致（数字枚举选项要 `String(option.value)`，否则选中后触发器回显空白）。
 - **`Input type="number"` 的 `v-model` 会把值转成 number**：表单状态即使声明为 `string`，运行时也是 number，转换函数要同时接受两种（先例 `agent-form.ts` 的 `inputToNumber`），直接 `.trim()` 会炸；封装成子组件时若 `defineModel<string>`，内部要用 `:model-value` + `@update:model-value="v => model = String(v)"` 回写成字符串，否则出 `[Vue warn]: Invalid prop type`（2026-11-28 `AgentSliderField` 走查实测）。
@@ -115,7 +116,8 @@ if (error) toast.error(getErrorMessage(error))
 - **业务样式只管布局与组合**：业务组件的 class 只负责布局（间距 / 排列 / 尺寸），不改 `ui/` 组件的圆角 / 边框 / 阴影 / 配色等外观底座。
 - **并排多栏的表单行必须加 `items-start`**（如 `sm:grid-cols-2 sm:items-start`）：网格默认拉伸子项，一侧多出提示 / 报错文字时，另一侧的行会被均分撑高，标签和输入框整体下沉、与对侧错位。
 - **滚动表单用 grid 时必须加 `content-start`**：抽屉 / 对话框里 `grid flex-1 overflow-y-auto` 的表单，grid 的隐式行默认拉伸填满容器高度，各分组之间会被撑出大段空白（2026-11-27 接入点抽屉被点名「长得丑」）。
-- **`SheetFooter` 显式写成一行靠右**：生成物默认 `mt-auto flex flex-col gap-2 p-4`，按钮会堆成整行；业务层传 `class="mt-0 flex-row items-center justify-end gap-2 border-t px-6 py-4"` 覆盖。
+- **抽屉底部按钮的响应式排版在 `SheetFooter` 组件内统一处理**：桌面一行靠右、移动端堆叠且主按钮在上（`flex-col-reverse sm:flex-row sm:justify-end`，与 `DialogFooter` / `AlertDialogFooter` 一致）；业务层只传 `class="border-t px-6 py-4"` 这类布局覆盖，不要在业务组件里手写 `flex-row` 修排版（2026-11-28 工具抽屉被点名「保存/取消堆成两行」）。
+- **滚动条样式只在 `style.css` 的 `@layer base` 全局设置**（`scrollbar-width` / `scrollbar-color` + webkit 回退，颜色用 `--muted-foreground` 混色跟随明暗主题），业务组件里不要单独写 `::-webkit-scrollbar`。
 - **改色只改 `style.css`**：调色板/主题色统一在 `style.css` 的 `:root`（亮色）与 `.dark`（暗色）里改 CSS 变量，一处生效全局；不要在组件里散落颜色定义。
 - **暗色是一等公民**：新增任何自定义颜色变量，必须同时在 `:root` 和 `.dark` 给出对应值，避免只配亮色。
 

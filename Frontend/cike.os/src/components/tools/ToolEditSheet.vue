@@ -40,6 +40,8 @@ import { TOOL_TYPE, TOOL_TYPE_OPTIONS, type ToolTypeValue } from '@/lib/tool-typ
 const props = defineProps<{
   open: boolean
   toolPackageId: string
+  /** 技能包按「工具包编码/工具编码」落盘，上传时需要 */
+  toolPackageCode: string
   /** 传入为编辑，null 为新建 */
   tool?: ToolDetailDto | null
 }>()
@@ -190,7 +192,7 @@ async function submit() {
         <section class="grid gap-3">
           <h3 class="text-sm font-semibold">设置</h3>
           <template v-if="form.type === TOOL_TYPE.Skill">
-            <SkillSettingFields v-model="form.skill" :error="errors['skill.directory']" />
+            <SkillSettingFields v-model="form.skill" :tool-package-code="toolPackageCode" :tool-code="form.code" :error="errors['skill.directory']" />
           </template>
           <template v-else-if="form.type === TOOL_TYPE.HttpMcp">
             <HttpMcpSettingFields v-model="form.http" :parameter-codes="codes" :errors="errors" />

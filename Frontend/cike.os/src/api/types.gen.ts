@@ -719,7 +719,10 @@ export type PostApiV1SkillPackagesUploadData = {
         file: Blob | File;
     };
     path?: never;
-    query?: never;
+    query: {
+        toolPackageCode: string;
+        toolCode: string;
+    };
     url: '/api/v1/SkillPackages/Upload';
 };
 
