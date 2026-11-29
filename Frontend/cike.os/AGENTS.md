@@ -99,7 +99,7 @@ if (error) toast.error(getErrorMessage(error))
 - **组件命名模式**：表单类独立成 `*Form.vue`，对话框类独立成 `*Dialog.vue` / `*Modal.vue`（确认框用 shadcn-vue 的 `AlertDialog`），不内联在页面或其它组件里。
 - **列表页的排序与时间列**：
   - 分页列表默认传 `Sorting: 'UpdatedAt desc'`（最近更新的在最前），由前端传、不烤进后端；表单里用来挑条目的下拉 / 选择器不在此列，按名称排。
-  - 实体列表页的时间显示按形态区分（2026-11-29 Agent 列表改卡片时定稿）：**表格列表**（模型提供方、工具包、标签、工具包分类）同时显示「创建时间」「更新时间」两列，放在操作列前；**卡片列表**（Agent）只显示更新时间，放卡片底部小字「更新于 …」。都用 `lib/format.ts` 的 `formatDateTime`。聚合内子项表（提供方表单里的模型、工具包详情里的工具）不加——它们随父级一起维护，不是独立的实体列表页。
+  - 实体列表页的时间显示按形态区分（2026-11-29 Agent 列表改卡片时定稿）：**表格列表**（模型提供方、工具包、标签、工具包分类）同时显示「创建时间」「更新时间」两列，放在操作列前；**卡片列表**只显示更新时间，放卡片底部小字「更新于 …」（Agent 已落实；工具参数页的卡片暂未补，等指令，不要顺手改）。都用 `lib/format.ts` 的 `formatDateTime`。聚合内子项表（提供方表单里的模型、工具包详情里的工具）不加——它们随父级一起维护，不是独立的实体列表页。
   - 卡片列表沿工具参数页先例：`grid gap-4 md:grid-cols-2 xl:grid-cols-3`、每页 12、骨架 6 张 `h-40`、空态虚线框；卡片是独立业务组件（`components/<模块>/XxxCard.vue`），页面只管网格 / 骨架 / 空态 / 分页；操作按钮放 `CardFooter` 右侧、ghost 带文字。
 - **图标只用 `@lucide/vue`**：本项目依赖的是 `@lucide/vue`，禁止引入 `lucide-vue-next` 或其它图标库（两者包名 / API 不同，混用会重复打包）。
 - **shadcn-vue `Select` 的两条硬规则**（2026-11-27 Agent 表单走查实测）：① `SelectItem` 的 `value` 不能是空串（reka-ui 把空串保留给清除选择，传空串整组下拉卡死）——可空字段统一用 `lib/agent-options.ts` 的 `SELECT_UNSET` 哨兵表示「不设置」，表单状态 ↔ 下拉值用 `toSelectValue` / `fromSelectValue` 互转；② `SelectItem` 的 `value` 与 `v-model` 的类型必须一致（数字枚举选项要 `String(option.value)`，否则选中后触发器回显空白）。

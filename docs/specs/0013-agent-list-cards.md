@@ -43,7 +43,7 @@
 
 - 页面：表格（`Table` 系列）换成卡片网格；`PAGE_SIZE` 10 → 12；搜索工具条、`AgentFormSheet` 挂载、删除确认对话框、`onSaved` 跳转逻辑、`TablePagination` 全部不动。
 - 新增业务组件 `AgentCard`，放 `components/agents/`，与工具参数页的卡片同构；入参 `item: AgentItemDto` 与 `editBusy?: boolean`，事件 `edit` / `remove`（载荷为该条 `AgentItemDto`）。页面在 `v-for` 里渲染它并接线到现有 `openEdit` / `openDelete`。
-- 不新建 `ui/` 组件，`Card` / `CardHeader` / `CardTitle` / `CardContent` / `CardFooter` 复用既有生成物。
+- 不新建 `ui/` 组件，`Card` / `CardHeader` / `CardTitle` / `CardFooter` 复用既有生成物。
 
 ### 卡片布局
 
@@ -86,3 +86,11 @@
 - **发布通道**：仓库 issue tracker 与 triage 标签词表仍未配置，沿 0011 / 0012 前例以仓库内 markdown 落盘并标注 `ready-for-agent`。
 - **设计来源**（2026-11-29 访谈定稿）：卡片字段选了「只用现有字段」（否决为卡片去扩后端契约）；时间只留更新时间（否决创建 / 更新两项都留），并把 AGENTS.md 规则改成按形态区分而非给 Agent 开例外；网格与每页条数、按钮形态（底部带文字 ghost 按钮）、组件拆法全部沿工具参数页先例。
 - **环境事实**：用户常自己开着 Vite 5173，不要动；走查用 5174。
+
+## 实施结果（2026-11-29，已完成待 review）
+
+- 新增 `components/agents/AgentCard.vue`（`Card` 系列生成物复用，不新增 `ui/` 组件）；`AgentsPage.vue` 表格换卡片网格、`PAGE_SIZE` 12、骨架 / 空态沿工具参数页；后端与 `src/api` 零改动。
+- `Frontend/cike.os/AGENTS.md`「列表页的排序与时间列」改为按形态区分，并补一条卡片列表先例约定。
+- 验收：`vue-tsc` 0 错、vitest 57/57、`pnpm build` 通过。
+- 走查（Browser 子代理，截图 `Logs/walkthrough-agent-cards-*.png`）12 项：网格 3 / 2 / 1 列断点、描述两行截断（`-webkit-line-clamp: 2`、scrollHeight > clientHeight）、空描述「—」、底部「更新于」且无「创建时间」字样、带文字按钮、编辑先取详情且连点只发一次请求、删除确认文案、搜索空态 / 无数据空态 / 页码重置、暗亮主题、控制台 0 warn，全部通过。第 10 条「分页器」在总数 ≤ 12 时按 `TablePagination` 既有设计整体隐藏（`PageSize=12` 请求正确），属走查预期写错，不是缺陷。
+- CodeReview 子代理：无阻断；一条应修（AGENTS.md 新规则与工具参数页现状矛盾）→ 已在规则里注明「工具参数页暂未补，等指令」；两条建议（`CardHeader flex-1` 会让 grid 轨道拉伸、描述下飘；`Card class="flex flex-col"` 冗余）→ 改为 `CardFooter mt-auto`。

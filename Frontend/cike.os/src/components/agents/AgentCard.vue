@@ -19,12 +19,13 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <Card class="flex flex-col">
-    <CardHeader class="flex-1">
+  <Card>
+    <CardHeader>
       <CardTitle class="text-base">{{ item.name }}</CardTitle>
       <p class="text-muted-foreground line-clamp-2 text-sm">{{ item.description || '—' }}</p>
     </CardHeader>
-    <CardFooter class="justify-between gap-2">
+    <!-- mt-auto：同行卡片等高时 footer 贴底，标题 / 描述留在顶部 -->
+    <CardFooter class="mt-auto justify-between gap-2">
       <span class="text-muted-foreground text-xs">更新于 {{ formatDateTime(item.updatedAt) }}</span>
       <div class="flex gap-1">
         <Button size="sm" variant="ghost" :disabled="editBusy" @click="emit('edit', item)">
