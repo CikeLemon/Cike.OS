@@ -4,6 +4,7 @@ using Cike.OS.Domain.Entities;
 using Cike.OS.Domain.Shared.Enums;
 using Cike.OS.Domain.Shared.ValueObjects;
 using Cike.OS.EntityFrameworkCore;
+using Cike.OS.Runtime;
 using Cike.OS.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -127,89 +128,96 @@ public class EntityConfigurationSmokeTests : IClassFixture<CikeOSTestHost>
     }
 
     [Fact]
-    public async Task Conversation_Domain_RoundTrip()
+    public async Task Conversation_TurnAggregate_RoundTrip_AndRegenerateSoftDeletesEvents()
     {
-        long conversationId;
-        long messageId;
-        long eventId;
+        // 轮次是聚合根、轮次消息是子实体：随轮次保存各自拿到雪花 Id、写入租户与外键；Contents 的 M.E.AI 多态内容要能随 json 列 round-trip；
+        // 重新生成移除的事件在保存时转软删；会话文件归属会话可空
+        const long tenantId = 7;
+        long turnId;
+        long removedEventId;
 
         using (var scope = _host.CreateScope())
         {
-            var dbContext = scope.ServiceProvider.GetRequiredService<CikeOSDbContext>();
+            using var _ = scope.ServiceProvider.GetRequiredService<ICurrentTenant>().Change(tenantId);
 
-            var conversation = new Conversation
-            {
-                Title = "Smoke conversation",
-                Type = ConversationType.Agent,
-                AgentId = 1,
-            };
-            dbContext.Add(conversation);
-            await dbContext.SaveChangesAsync();
-            conversationId = conversation.Id;
+            var conversation = Conversation.Create(1, "Smoke conversation");
+            conversation.AdvanceSummary("早期摘要", 3);
+            var repository = scope.ServiceProvider.GetRequiredService<IRepository<Conversation, long>>();
+            await repository.InsertAsync(conversation);
 
-            var member = new ConversationMember
-            {
-                ConversationId = conversationId,
-                MemberId = 42,
-                Role = ConversationMemberRole.Admin,
-            };
-            dbContext.Add(member);
+            var file = ConversationFile.Create("user-1", "report.pdf", "application/pdf", 1024);
+            file.SetStoragePath("7/202611/1.pdf");
+            file.AttachTo(conversation.Id);
+            var fileRepository = scope.ServiceProvider.GetRequiredService<IRepository<ConversationFile, long>>();
+            await fileRepository.InsertAsync(file);
 
-            var file = new ConversationFile
-            {
-                ConversationId = conversationId,
-                Sender = 42,
-                Name = "report.pdf",
-                Size = 1024,
-                MimeType = "application/pdf",
-                StoragePath = "/files/report.pdf",
-            };
-            dbContext.Add(file);
+            var turn = ConversationMessage.Create(conversation.Id, 4, 11, "gpt-4o", ReasoningEffort.Low);
+            turn.AppendEvent(ConversationMessageEvent.Create(ChatRole.User,
+            [
+                new TextContent("看看这张图"),
+                ContentHydrator.FileRef(file.Id, file.MimeType),
+            ]));
+            turn.AppendEvent(ConversationMessageEvent.Create(ChatRole.Assistant,
+            [
+                new TextReasoningContent("想一想"),
+                new FunctionCallContent("call-1", "lookup", new Dictionary<string, object?> { ["q"] = "x" }),
+            ], "msg-1"));
+            turn.AppendEvent(ConversationMessageEvent.Create(ChatRole.Tool, [new FunctionResultContent("call-1", "ok")], null, 120));
+            var turnRepository = scope.ServiceProvider.GetRequiredService<IRepository<ConversationMessage, long>>();
+            await turnRepository.InsertAsync(turn);
+            turnId = turn.Id;
+            removedEventId = turn.Events[1].Id;
 
-            var message = new ConversationMessage
-            {
-                ConversationId = conversationId,
-                SenderRole = new ChatRole("user"),
-                SenderId = 42,
-            };
-            dbContext.Add(message);
-            await dbContext.SaveChangesAsync();
-            messageId = message.Id;
+            Assert.True(turnId > 0);
+            Assert.Equal(tenantId, turn.TenantId);
+            Assert.All(turn.Events, x => Assert.Equal((tenantId, turnId), (x.TenantId, x.ConversationMessageId)));
+            Assert.Equal([1, 2, 3], turn.Events.Select(x => x.Sequence).ToList());
+        }
 
-            var messageEvent = new ConversationMessageEvent
-            {
-                ConversationId = conversationId,
-                ConversationMessageId = messageId,
-                ActionId = "tool_call",
-                ActionName = "Search",
-                Type = "action",
-                Content = "event content round trip",
-                Duration = 120,
-            };
-            dbContext.Add(messageEvent);
-            await dbContext.SaveChangesAsync();
-            eventId = messageEvent.Id;
+        using (var scope = _host.CreateScope())
+        {
+            using var _ = scope.ServiceProvider.GetRequiredService<ICurrentTenant>().Change(tenantId);
+
+            var repository = scope.ServiceProvider.GetRequiredService<IRepository<ConversationMessage, long>>();
+            var turn = Assert.Single(await repository.ToListAsync(repository.WithDetails(x => x.Events).Where(x => x.Id == turnId)));
+            Assert.Equal(ReasoningEffort.Low, turn.ReasoningEffort);
+            Assert.Equal(3, turn.Events.Count);
+            var user = turn.Events[0];
+            Assert.Equal("看看这张图", Assert.IsType<TextContent>(user.Contents[0]).Text);
+            Assert.Equal("cikefile", Assert.IsType<UriContent>(user.Contents[1]).Uri.Scheme);
+            var assistant = turn.Events[1];
+            Assert.Equal("想一想", Assert.IsType<TextReasoningContent>(assistant.Contents[0]).Text);
+            Assert.Equal("lookup", Assert.IsType<FunctionCallContent>(assistant.Contents[1]).Name);
+            Assert.Equal("msg-1", assistant.MessageId);
+            var result = turn.Events[2];
+            Assert.Equal(120, result.Duration);
+            Assert.Equal("ok", Assert.IsType<FunctionResultContent>(result.Contents[0]).Result?.ToString());
+
+            // 已完成的轮次可以重新生成：只留用户消息，状态回进行中；此时再追加没有配对调用的工具结果会被聚合拒绝
+            turn.Complete();
+            turn.ResetForRegenerate();
+            Assert.Equal(ConversationMessageStatus.InProgress, turn.Status);
+            Assert.Throws<UserFriendlyException>(() => turn.AppendEvent(
+                ConversationMessageEvent.Create(ChatRole.Tool, [new FunctionResultContent("call-9", "x")])));
+            await repository.UpdateAsync(turn);
         }
 
         using (var scope = _host.CreateScope())
         {
             var dbContext = scope.ServiceProvider.GetRequiredService<CikeOSDbContext>();
+            using var _ = scope.ServiceProvider.GetRequiredService<ICurrentTenant>().Change(tenantId);
+            var removed = await dbContext.ConversationMessageEvents.IgnoreQueryFilters().SingleAsync(x => x.Id == removedEventId);
+            Assert.True(removed.IsDeleted);
+            var rows = await dbContext.ConversationMessageEvents.IgnoreQueryFilters().Where(x => x.ConversationMessageId == turnId).ToListAsync();
+            Assert.Equal(3, rows.Count);
+            Assert.True(Assert.Single(rows, x => !x.IsDeleted).Contents.Count > 0);
+            Assert.Equal(1, await dbContext.ConversationMessageEvents.CountAsync(x => x.ConversationMessageId == turnId));
 
-            var member = await dbContext.ConversationMembers.AsNoTracking().SingleAsync(x => x.ConversationId == conversationId);
-            Assert.Equal(42, member.MemberId);
-            Assert.Equal(ConversationMemberRole.Admin, member.Role);
+            var conversation = await dbContext.Conversations.AsNoTracking().SingleAsync(x => x.TenantId == tenantId && x.Title == "Smoke conversation");
+            Assert.Equal(("早期摘要", 3L), (conversation.Summary, conversation.SummaryUpToSequence));
 
-            var message = await dbContext.ConversationMessages.AsNoTracking().SingleAsync(x => x.Id == messageId);
-            Assert.Equal(conversationId, message.ConversationId);
-            Assert.Equal("user", message.SenderRole.Value);
-            Assert.Equal(42, message.SenderId);
-
-            var messageEvent = await dbContext.ConversationMessageEvents.AsNoTracking().SingleAsync(x => x.Id == eventId);
-            Assert.Equal(conversationId, messageEvent.ConversationId);
-            Assert.Equal(messageId, messageEvent.ConversationMessageId);
-            Assert.Equal("tool_call", messageEvent.ActionId);
-            Assert.Equal("action", messageEvent.Type);
-            Assert.Equal(120, messageEvent.Duration);
+            var orphan = await dbContext.ConversationFiles.AsNoTracking().SingleAsync(x => x.UploaderId == "user-1");
+            Assert.Equal(conversation.Id, orphan.ConversationId);
         }
     }
 

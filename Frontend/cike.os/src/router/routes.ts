@@ -23,6 +23,12 @@ const pageRoutes: RouteRecordRaw[] = [
     meta: { title: '对话', nav: true, icon: MessageSquare },
   },
   {
+    // 已有会话：与 /conversations 同一页面组件，不进侧栏（侧栏按前缀高亮「对话」）
+    path: '/conversations/:id',
+    component: () => import('@/pages/ConversationsPage.vue'),
+    meta: { title: '对话' },
+  },
+  {
     path: '/agents',
     component: () => import('@/pages/AgentsPage.vue'),
     meta: { title: 'Agent', nav: true, icon: Bot },

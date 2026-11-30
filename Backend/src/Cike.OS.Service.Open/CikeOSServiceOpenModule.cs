@@ -7,13 +7,17 @@ using Cike.FluentValidation;
 using Cike.OS.Application;
 using Cike.OS.Application.SkillPackages;
 using Cike.OS.EntityFrameworkCore;
+using Cike.OS.Runtime;
 using Cike.OS.Service.Open.Swagger;
+using Cike.OS.Vector;
+using Cike.OS.Vector.Milvus;
 using Cike.Security;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.OpenApi;
+using Milvus.Client;
 using System.Reflection;
 using System.Text.Json.Serialization;
 
@@ -32,13 +36,14 @@ public class CikeOSServiceOpenModule : CikeModule
     {
         await base.ConfigureServicesAsync(context);
         var environment = context.Services.GetSingletonInstance<IHostEnvironment>();
+        var configuration = context.Services.GetConfiguration();
 
         context.Services.Configure<GlobalMinimalApiRouteOptions>(options =>
         {
             options.EnabledAuthorization = !environment.IsDevelopment();
         });
 
-        // 开发态没有认证也就没有当前用户：用户工具配置按当前用户隔离，给一个固定的开发用户
+        // 开发态没有认证也就没有当前用户：用户工具配置与会话文件按当前用户隔离，给一个固定的开发用户
         if (environment.IsDevelopment())
         {
             context.Services.Replace(ServiceDescriptor.Singleton<ICurrentUser>(new DevelopmentCurrentUser()));
@@ -75,12 +80,25 @@ public class CikeOSServiceOpenModule : CikeModule
             });
         });
 
-        // 请求体与 multipart 上限跟随技能包大小上限，再留 1MB 给 multipart 信封（boundary / 头部），
+        // 请求体与 multipart 上限跟随技能包大小上限（会话文件 30MB 低于它），再加 1MB 容纳 multipart 信封，
         // 否则贴边的合法 zip 会先被 Kestrel 以 413 拦下，到不了用例里的友好提示（Kestrel 默认 ~28.6MB 也低于配置的 50MB）
-        var maxUploadBytes = context.Services.GetConfiguration().GetValue<long>($"{SkillStorageOptions.SectionName}:{nameof(SkillStorageOptions.MaxUploadBytes)}", 50L * 1024 * 1024)
+        var maxUploadBytes = configuration.GetValue<long>($"{SkillStorageOptions.SectionName}:{nameof(SkillStorageOptions.MaxUploadBytes)}", 50L * 1024 * 1024)
             + 1024 * 1024;
         context.Services.Configure<KestrelServerOptions>(options => options.Limits.MaxRequestBodySize = maxUploadBytes);
         context.Services.Configure<FormOptions>(options => options.MultipartBodyLengthLimit = maxUploadBytes);
+
+        // 向量库：配置了 Milvus 端点就走 Milvus，否则用进程内实现（开发 / 测试）
+        var milvusEndpoint = configuration[$"{MilvusOptions.SectionName}:{nameof(MilvusOptions.Endpoint)}"];
+        if (!string.IsNullOrWhiteSpace(milvusEndpoint))
+        {
+            var database = configuration[$"{MilvusOptions.SectionName}:{nameof(MilvusOptions.Database)}"] ?? "default";
+            context.Services.AddSingleton(_ => new MilvusClient(new Uri(milvusEndpoint), database, null, default, null));
+            context.Services.AddSingleton<IVectorStore>(sp => new MilvusVectorStore(sp.GetRequiredService<MilvusClient>()));
+        }
+        else
+        {
+            context.Services.AddSingleton<IVectorStore, InMemoryVectorStore>();
+        }
     }
 
     public override async Task InitializeAsync(ApplicationInitializationContext context)

@@ -3,6 +3,7 @@ using Cike.EventBus.Local;
 using Cike.OS.Application.UserToolConfigurations.Commands;
 using Cike.OS.Domain.Entities;
 using Cike.OS.Domain.Services;
+using Cike.OS.Runtime;
 using Cike.Security;
 
 namespace Cike.OS.Application.UserToolConfigurations;
@@ -11,10 +12,21 @@ public class UserToolConfigurationCommandHandler(
     IRepository<UserToolConfiguration, long> userToolConfigurationRepository,
     IReadOnlyRepository<Tool, long> toolRepository,
     ICurrentUser currentUser,
-    ToolParameterValueResolver toolParameterValueResolver)
+    ToolParameterValueResolver toolParameterValueResolver,
+    McpConnectionCache connectionCache)
 {
+
     private string RequireUserId() => currentUser.Id
         ?? throw new UserFriendlyException("Current user id is required.");
+
+    /// <summary>参数值换了就是另一条连接：用户保存 / 删除配置后驱逐他在这个工具上的 MCP 连接。</summary>
+    private void EvictConnections(long tenantId, string userId, IEnumerable<long> toolIds)
+    {
+        foreach (var toolId in toolIds)
+        {
+            connectionCache.EvictUser(tenantId, userId, toolId);
+        }
+    }
 
     [LocalEventHandler]
     public async Task SaveAsync(SaveUserToolConfigurationCommand command, CancellationToken cancellationToken = default)
@@ -48,6 +60,9 @@ public class UserToolConfigurationCommandHandler(
             await userToolConfigurationRepository.UpdateAsync(configuration, cancellationToken: cancellationToken);
             command.ToolId = configuration.ToolId;
         }
+
+        // 租户取自工具（刚插入的配置实体在保存前还没有租户 Id）
+        EvictConnections(tool.TenantId, userId, [dto.ToolId]);
     }
 
     /// <summary>
@@ -105,6 +120,8 @@ public class UserToolConfigurationCommandHandler(
         {
             await userToolConfigurationRepository.UpdateManyAsync(toUpdate, cancellationToken: cancellationToken);
         }
+
+        EvictConnections(tools[0].TenantId, userId, toolIds);
     }
 
     [LocalEventHandler]
@@ -119,6 +136,7 @@ public class UserToolConfigurationCommandHandler(
         if (existing.Count > 0)
         {
             await userToolConfigurationRepository.DeleteAsync(existing[0], cancellationToken: cancellationToken);
+            EvictConnections(existing[0].TenantId, userId, [command.ToolId]);
         }
     }
 }

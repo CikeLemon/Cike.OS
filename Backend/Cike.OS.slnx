@@ -12,6 +12,9 @@
     <Project Path="src/Cike.OS.Domain/Cike.OS.Domain.csproj" Id="1ff65938-4ad2-47fb-9a7e-a2e3b97ab49b" />
     <Project Path="src/Cike.OS.EntityFrameworkCore/Cike.OS.EntityFrameworkCore.csproj" Id="8cab9f26-672c-4dc1-b57f-0a36e93350f9" />
     <Project Path="src/Cike.OS.Service.Open/Cike.OS.Service.Open.csproj" Id="1a374aa7-37b2-4acb-9420-2c7437782195" />
+    <Project Path="src/Cike.OS.Runtime/Cike.OS.Runtime.csproj" Id="6f3f3a1e-0c1f-4a2d-9c3e-7d4b5a6c8e9f" />
+    <Project Path="src/Cike.OS.Vector/Cike.OS.Vector.csproj" Id="b2c4d5e6-f7a8-4b9c-0a1b-2c3d4e5f6a7b" />
+    <Project Path="src/Cike.OS.Vector.Milvus/Cike.OS.Vector.Milvus.csproj" Id="c3d4e5f6-a7b8-4c9d-0a1b-2c3d4e5f6a7c" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Cike.OS.Tests/Cike.OS.Tests.csproj" Id="a8f5d1c7-45c7-4e6a-9d13-7bb25fa00c7c" />

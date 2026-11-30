@@ -177,6 +177,12 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("IsDeleted");
 
+                    b.Property<string>("Summary")
+                        .HasColumnType("longtext");
+
+                    b.Property<long?>("SummaryUpToSequence")
+                        .HasColumnType("bigint");
+
                     b.Property<long>("TenantId")
                         .HasColumnType("bigint")
                         .HasColumnName("TenantId");
@@ -217,7 +223,14 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
                     b.Property<long>("Id")
                         .HasColumnType("bigint");
 
-                    b.Property<long>("ConversationId")
+                    b.Property<string>("ConcurrencyStamp")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("varchar(40)")
+                        .HasColumnName("ConcurrencyStamp");
+
+                    b.Property<long?>("ConversationId")
                         .HasColumnType("bigint");
 
                     b.Property<DateTime>("CreatedAt")
@@ -244,9 +257,6 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("varchar(256)");
 
-                    b.Property<long>("Sender")
-                        .HasColumnType("bigint");
-
                     b.Property<long>("Size")
                         .HasColumnType("bigint");
 
@@ -267,6 +277,11 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
                         .HasColumnName("UpdatedBy")
                         .HasComment("UpdatedBy");
 
+                    b.Property<string>("UploaderId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ConversationId");
@@ -275,11 +290,11 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
 
                     b.HasIndex("IsDeleted");
 
-                    b.HasIndex("Sender");
-
                     b.HasIndex("TenantId");
 
                     b.HasIndex("UpdatedBy");
+
+                    b.HasIndex("UploaderId");
 
                     b.ToTable("ConversationFiles");
                 });
@@ -368,17 +383,30 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
                         .HasColumnName("CreatedBy")
                         .HasComment("CreatedBy");
 
+                    b.Property<string>("ErrorMessage")
+                        .HasMaxLength(512)
+                        .HasColumnType("varchar(512)");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("IsDeleted");
 
-                    b.Property<long>("SenderId")
+                    b.Property<string>("ModelName")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("varchar(128)");
+
+                    b.Property<long>("ModelProviderId")
                         .HasColumnType("bigint");
 
-                    b.Property<string>("SenderRole")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("varchar(64)");
+                    b.Property<int?>("ReasoningEffort")
+                        .HasColumnType("int");
+
+                    b.Property<long>("Sequence")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
 
                     b.Property<long>("TenantId")
                         .HasColumnType("bigint")
@@ -394,17 +422,17 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ConversationId");
-
                     b.HasIndex("CreatedBy");
 
                     b.HasIndex("IsDeleted");
 
-                    b.HasIndex("SenderId");
+                    b.HasIndex("Status");
 
                     b.HasIndex("TenantId");
 
                     b.HasIndex("UpdatedBy");
+
+                    b.HasIndex("TenantId", "ConversationId", "Sequence");
 
                     b.ToTable("ConversationMessages");
                 });
@@ -414,29 +442,9 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
                     b.Property<long>("Id")
                         .HasColumnType("bigint");
 
-                    b.Property<string>("ActionId")
+                    b.Property<string>("Contents")
                         .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("varchar(64)");
-
-                    b.Property<string>("ActionName")
-                        .IsRequired()
-                        .HasMaxLength(128)
-                        .HasColumnType("varchar(128)");
-
-                    b.Property<string>("ConcurrencyStamp")
-                        .IsConcurrencyToken()
-                        .IsRequired()
-                        .HasMaxLength(40)
-                        .HasColumnType("varchar(40)")
-                        .HasColumnName("ConcurrencyStamp");
-
-                    b.Property<string>("Content")
-                        .IsRequired()
-                        .HasColumnType("longtext");
-
-                    b.Property<long>("ConversationId")
-                        .HasColumnType("bigint");
+                        .HasColumnType("json");
 
                     b.Property<long>("ConversationMessageId")
                         .HasColumnType("bigint");
@@ -451,21 +459,28 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
                         .HasColumnName("CreatedBy")
                         .HasComment("CreatedBy");
 
-                    b.Property<int>("Duration")
+                    b.Property<int?>("Duration")
                         .HasColumnType("int");
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("IsDeleted");
 
-                    b.Property<long>("TenantId")
-                        .HasColumnType("bigint")
-                        .HasColumnName("TenantId");
+                    b.Property<string>("MessageId")
+                        .HasMaxLength(128)
+                        .HasColumnType("varchar(128)");
 
-                    b.Property<string>("Type")
+                    b.Property<string>("Role")
                         .IsRequired()
                         .HasMaxLength(64)
                         .HasColumnType("varchar(64)");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("int");
+
+                    b.Property<long>("TenantId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("TenantId");
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("datetime(6)");
@@ -476,8 +491,6 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
                         .HasComment("UpdatedBy");
 
                     b.HasKey("Id");
-
-                    b.HasIndex("ConversationId");
 
                     b.HasIndex("ConversationMessageId");
 
@@ -980,6 +993,15 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Cike.OS.Domain.Entities.ConversationMessageEvent", b =>
+                {
+                    b.HasOne("Cike.OS.Domain.Entities.ConversationMessage", null)
+                        .WithMany("Events")
+                        .HasForeignKey("ConversationMessageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Cike.OS.Domain.Entities.ModelEntity", b =>
                 {
                     b.HasOne("Cike.OS.Domain.Entities.ModelProvider", null)
@@ -992,6 +1014,11 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
             modelBuilder.Entity("Cike.OS.Domain.Entities.AgentEntity", b =>
                 {
                     b.Navigation("Tools");
+                });
+
+            modelBuilder.Entity("Cike.OS.Domain.Entities.ConversationMessage", b =>
+                {
+                    b.Navigation("Events");
                 });
 
             modelBuilder.Entity("Cike.OS.Domain.Entities.ModelProvider", b =>

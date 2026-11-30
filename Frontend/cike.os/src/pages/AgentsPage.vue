@@ -97,6 +97,12 @@ async function openEdit(agent: AgentItemDto) {
   }
 }
 
+/** Agent 卡片「对话」：跳到对话页的新建态并预选该 Agent（首条消息发出时才创建会话） */
+function openChat(agent: AgentItemDto) {
+  if (!agent.id) return
+  router.push({ path: '/conversations', query: { agentId: agent.id } })
+}
+
 function openDelete(agent: AgentItemDto) {
   deleting.value = agent
   deletingName.value = agent.name ?? ''
@@ -172,7 +178,7 @@ onMounted(() => {
       {{ hasFilters ? '没有符合条件的 Agent。' : 'Agent 为空，点击右上角新建。' }}
     </div>
     <div v-else class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-      <AgentCard v-for="agent in items" :key="agent.id" :item="agent" :edit-busy="detailBusy" @edit="openEdit" @remove="openDelete" />
+      <AgentCard v-for="agent in items" :key="agent.id" :item="agent" :edit-busy="detailBusy" @edit="openEdit" @remove="openDelete" @chat="openChat" />
     </div>
 
     <TablePagination v-model:page="page" :page-size="PAGE_SIZE" :total="total" @update:page="load" />

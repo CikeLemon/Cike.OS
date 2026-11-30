@@ -16,6 +16,7 @@ public sealed class CikeOSTestHost : IAsyncLifetime
 {
     private readonly SqliteConnection _connection = new("DataSource=:memory:");
     private readonly string _skillRootPath = Path.Combine(Path.GetTempPath(), "cike-os-tests", Guid.NewGuid().ToString("N"));
+    private readonly string _conversationRootPath = Path.Combine(Path.GetTempPath(), "cike-os-tests-conversations", Guid.NewGuid().ToString("N"));
     private ServiceProvider _serviceProvider = default!;
 
     public IServiceProvider ServiceProvider => _serviceProvider;
@@ -34,6 +35,9 @@ public sealed class CikeOSTestHost : IAsyncLifetime
         configuration["ConnectionStrings:CikeOS"] = "DataSource=:memory:";
         configuration["SkillStorage:RootPath"] = _skillRootPath;
         configuration["SkillStorage:MaxUploadBytes"] = "1024";
+        configuration["ConversationStorage:RootPath"] = _conversationRootPath;
+        configuration["Conversation:SummaryThresholdTokens"] = "12";
+        configuration["Conversation:WindowMessages"] = "2";
         services.ReplaceConfiguration(configuration);
 
         await services.AddApplicationAsync<CikeOSTestsModule>();
@@ -50,6 +54,9 @@ public sealed class CikeOSTestHost : IAsyncLifetime
 
         _serviceProvider = services.BuildServiceProvider();
 
+        // 用例默认以固定用户身份运行，需要换用户的用例自己改 FakeCurrentUser
+        _serviceProvider.GetRequiredService<FakeCurrentUser>().Id = "test-user";
+
         using (var scope = _serviceProvider.CreateScope())
         {
             var dbContext = scope.ServiceProvider.GetRequiredService<CikeOSDbContext>();
@@ -65,6 +72,11 @@ public sealed class CikeOSTestHost : IAsyncLifetime
         if (Directory.Exists(_skillRootPath))
         {
             Directory.Delete(_skillRootPath, recursive: true);
+        }
+
+        if (Directory.Exists(_conversationRootPath))
+        {
+            Directory.Delete(_conversationRootPath, recursive: true);
         }
     }
 

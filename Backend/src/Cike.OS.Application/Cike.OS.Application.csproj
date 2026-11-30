@@ -14,7 +14,6 @@
     <PackageReference Include="Cike.MultiTenancy" Version="$(CikeVersion)" />
     <PackageReference Include="Cike.Security" Version="$(CikeVersion)" />
     <PackageReference Include="Mapster" Version="7.4.0" />
-    <PackageReference Include="Microsoft.Agents.AI.Abstractions" Version="1.28.0" />
     <PackageReference Include="Microsoft.Extensions.Http" Version="8.0.0" />
     <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="$(MicrosoftPackageVersion)" />
   </ItemGroup>
@@ -22,6 +21,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Cike.OS.Application.Contracts\Cike.OS.Application.Contracts.csproj" />
     <ProjectReference Include="..\Cike.OS.Domain\Cike.OS.Domain.csproj" />
+    <ProjectReference Include="..\Cike.OS.Runtime\Cike.OS.Runtime.csproj" />
   </ItemGroup>
 
 </Project>
