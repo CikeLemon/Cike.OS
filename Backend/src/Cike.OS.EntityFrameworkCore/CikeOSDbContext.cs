@@ -16,11 +16,11 @@ public class CikeOSDbContext : CikeDbContext<CikeOSDbContext>
 
     public virtual DbSet<ToolPackageCategory> ToolPackageCategories { get; set; }
 
-    public virtual DbSet<UserToolConfiguration> UserToolConfigurations { get; set; }
-
     public virtual DbSet<AgentEntity> Agents { get; set; }
 
     public virtual DbSet<AgentTool> AgentTools { get; set; }
+
+    public virtual DbSet<AgentToolConfiguration> AgentToolConfigurations { get; set; }
 
     public virtual DbSet<Conversation> Conversations { get; set; }
 

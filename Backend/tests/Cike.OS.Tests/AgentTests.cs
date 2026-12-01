@@ -75,6 +75,199 @@ public class AgentTests : IClassFixture<CikeOSTestHost>
         var agent = await TestDataFactory.GetAgentAsync(_host, id);
         Assert.NotNull(agent);
         Assert.Empty(agent!.Tools);
+        Assert.Empty(agent.ToolConfigurations);
+    }
+
+    [Fact]
+    public async Task Create_WithToolConfigurations_ThenGet_ReturnsThemSortedByToolId()
+    {
+        var (packageId, _, otherPackageId, _) = await CreatePackagesWithToolsAsync();
+        var paramToolA = await TestDataFactory.CreateToolWithParametersAsync(_host, packageId);
+        var paramToolB = await TestDataFactory.CreateToolWithParametersAsync(_host, otherPackageId);
+
+        // 提交顺序与排序后顺序相反，验证详情按工具 Id 排序
+        var id = await TestDataFactory.CreateAgentAsync(_host, TestDataFactory.Agent(
+            tools: [TestDataFactory.AgentTool(AgentToolType.Tool, paramToolA), TestDataFactory.AgentTool(AgentToolType.Tool, paramToolB)],
+            toolConfigurations:
+            [
+                TestDataFactory.AgentToolConfiguration(paramToolB, new Dictionary<string, string> { ["ak"] = "b" }),
+                TestDataFactory.AgentToolConfiguration(paramToolA, new Dictionary<string, string> { ["ak"] = "a" }),
+            ]));
+
+        var agent = await TestDataFactory.GetAgentAsync(_host, id);
+        Assert.Equal([paramToolA, paramToolB], agent!.ToolConfigurations.Select(x => x.ToolId).ToList());
+        Assert.Equal("a", agent.ToolConfigurations[0].Values["ak"]);
+        Assert.Equal("b", agent.ToolConfigurations[1].Values["ak"]);
+    }
+
+    [Fact]
+    public async Task Create_ToolConfigurationUnderWholePackage_Succeeds()
+    {
+        // 整包绑定下，包内带参数工具的配置按具体工具 Id 存
+        var (packageId, _, _, _) = await CreatePackagesWithToolsAsync();
+        var paramTool = await TestDataFactory.CreateToolWithParametersAsync(_host, packageId);
+
+        var id = await TestDataFactory.CreateAgentAsync(_host, TestDataFactory.Agent(
+            tools: [TestDataFactory.AgentTool(AgentToolType.ToolPackage, packageId)],
+            toolConfigurations: [TestDataFactory.AgentToolConfiguration(paramTool, new Dictionary<string, string> { ["ak"] = "k" })]));
+
+        var configuration = Assert.Single((await TestDataFactory.GetAgentAsync(_host, id))!.ToolConfigurations);
+        Assert.Equal(paramTool, configuration.ToolId);
+    }
+
+    [Fact]
+    public async Task Update_ChangesConfigurationValues_AndRemovesUnsubmitted()
+    {
+        var (packageId, _, otherPackageId, _) = await CreatePackagesWithToolsAsync();
+        var paramToolA = await TestDataFactory.CreateToolWithParametersAsync(_host, packageId);
+        var paramToolB = await TestDataFactory.CreateToolWithParametersAsync(_host, otherPackageId);
+        var dto = TestDataFactory.Agent(
+            tools: [TestDataFactory.AgentTool(AgentToolType.Tool, paramToolA), TestDataFactory.AgentTool(AgentToolType.Tool, paramToolB)],
+            toolConfigurations: [TestDataFactory.AgentToolConfiguration(paramToolA, new Dictionary<string, string> { ["ak"] = "old" })]);
+        var id = await TestDataFactory.CreateAgentAsync(_host, dto);
+        using var scope = _host.CreateScope();
+        var removedRowId = (await scope.ServiceProvider.GetRequiredService<CikeOSDbContext>().AgentToolConfigurations.SingleAsync(x => x.AgentId == id)).Id;
+
+        await TestDataFactory.UpdateAgentAsync(_host, id, new UpdateAgentDto
+        {
+            Name = dto.Name,
+            Instructions = dto.Instructions,
+            Options = dto.Options,
+            Tools = dto.Tools,
+            // 配置从工具 A 换到工具 B
+            ToolConfigurations = [TestDataFactory.AgentToolConfiguration(paramToolB, new Dictionary<string, string> { ["ak"] = "new" })],
+        });
+
+        var agent = await TestDataFactory.GetAgentAsync(_host, id);
+        var configuration = Assert.Single(agent!.ToolConfigurations);
+        Assert.Equal(paramToolB, configuration.ToolId);
+        Assert.Equal("new", configuration.Values["ak"]);
+
+        // 没提交的配置在保存时软删（新开 scope 查库，避免拿到更新前已跟踪的实例）
+        using var verifyScope = _host.CreateScope();
+        var dbContext = verifyScope.ServiceProvider.GetRequiredService<CikeOSDbContext>();
+        Assert.True((await dbContext.AgentToolConfigurations.IgnoreQueryFilters().SingleAsync(x => x.Id == removedRowId)).IsDeleted);
+    }
+
+    [Fact]
+    public async Task Update_RemovingTool_RemovesItsConfiguration()
+    {
+        var (packageId, _, _, _) = await CreatePackagesWithToolsAsync();
+        var paramTool = await TestDataFactory.CreateToolWithParametersAsync(_host, packageId);
+        var dto = TestDataFactory.Agent(
+            tools: [TestDataFactory.AgentTool(AgentToolType.Tool, paramTool)],
+            toolConfigurations: [TestDataFactory.AgentToolConfiguration(paramTool)]);
+        var id = await TestDataFactory.CreateAgentAsync(_host, dto);
+
+        // 解绑工具：提交里不再带它的配置
+        await TestDataFactory.UpdateAgentAsync(_host, id, new UpdateAgentDto
+        {
+            Name = dto.Name,
+            Instructions = dto.Instructions,
+            Options = dto.Options,
+            Tools = [],
+            ToolConfigurations = [],
+        });
+
+        var agent = await TestDataFactory.GetAgentAsync(_host, id);
+        Assert.Empty(agent!.Tools);
+        Assert.Empty(agent.ToolConfigurations);
+    }
+
+    [Fact]
+    public async Task Update_RemoveThenReAddConfiguration_ForSameTool_Succeeds()
+    {
+        // 同一 Agent 上解绑再绑回同一工具：软删行还在表里，(AgentId, ToolId) 不能是唯一索引（ADR 0001）
+        var (packageId, _, _, _) = await CreatePackagesWithToolsAsync();
+        var paramTool = await TestDataFactory.CreateToolWithParametersAsync(_host, packageId);
+        var dto = TestDataFactory.Agent(
+            tools: [TestDataFactory.AgentTool(AgentToolType.Tool, paramTool)],
+            toolConfigurations: [TestDataFactory.AgentToolConfiguration(paramTool, new Dictionary<string, string> { ["ak"] = "first" })]);
+        var id = await TestDataFactory.CreateAgentAsync(_host, dto);
+
+        // 解绑
+        await TestDataFactory.UpdateAgentAsync(_host, id, new UpdateAgentDto
+        {
+            Name = dto.Name,
+            Instructions = dto.Instructions,
+            Options = dto.Options,
+            Tools = [],
+            ToolConfigurations = [],
+        });
+        Assert.Empty((await TestDataFactory.GetAgentAsync(_host, id))!.ToolConfigurations);
+
+        // 绑回同一工具并配值：不能撞唯一键
+        await TestDataFactory.UpdateAgentAsync(_host, id, new UpdateAgentDto
+        {
+            Name = dto.Name,
+            Instructions = dto.Instructions,
+            Options = dto.Options,
+            Tools = [TestDataFactory.AgentTool(AgentToolType.Tool, paramTool)],
+            ToolConfigurations = [TestDataFactory.AgentToolConfiguration(paramTool, new Dictionary<string, string> { ["ak"] = "second" })],
+        });
+
+        var configuration = Assert.Single((await TestDataFactory.GetAgentAsync(_host, id))!.ToolConfigurations);
+        Assert.Equal(paramTool, configuration.ToolId);
+        Assert.Equal("second", configuration.Values["ak"]);
+    }
+
+    [Fact]
+    public async Task Create_ConfigurationWithMissingRequiredValue_Succeeds_AndStoresAsIs()
+    {
+        // 必填是否有值不在管理端拦：允许先建 Agent 稍后配，运行时按当前定义解析
+        var (packageId, _, _, _) = await CreatePackagesWithToolsAsync();
+        var paramTool = await TestDataFactory.CreateToolWithParametersAsync(_host, packageId);
+
+        var id = await TestDataFactory.CreateAgentAsync(_host, TestDataFactory.Agent(
+            tools: [TestDataFactory.AgentTool(AgentToolType.Tool, paramTool)],
+            toolConfigurations: [TestDataFactory.AgentToolConfiguration(paramTool, new Dictionary<string, string>())]));
+
+        var configuration = Assert.Single((await TestDataFactory.GetAgentAsync(_host, id))!.ToolConfigurations);
+        Assert.Empty(configuration.Values);
+    }
+
+    [Fact]
+    public async Task Create_WithDuplicateToolConfiguration_Throws()
+    {
+        var (packageId, _, _, _) = await CreatePackagesWithToolsAsync();
+        var paramTool = await TestDataFactory.CreateToolWithParametersAsync(_host, packageId);
+
+        var ex = await Assert.ThrowsAsync<UserFriendlyException>(() => TestDataFactory.CreateAgentAsync(_host, TestDataFactory.Agent(
+            tools: [TestDataFactory.AgentTool(AgentToolType.Tool, paramTool)],
+            toolConfigurations: [TestDataFactory.AgentToolConfiguration(paramTool), TestDataFactory.AgentToolConfiguration(paramTool)])));
+        Assert.Contains("只能出现一次", ex.Message);
+    }
+
+    [Fact]
+    public async Task Create_ConfigurationForUnknownTool_Throws()
+    {
+        var ex = await Assert.ThrowsAsync<UserFriendlyException>(() => TestDataFactory.CreateAgentAsync(_host, TestDataFactory.Agent(
+            toolConfigurations: [TestDataFactory.AgentToolConfiguration(999999)])));
+        Assert.Contains("工具不存在", ex.Message);
+    }
+
+    [Fact]
+    public async Task Create_ConfigurationForUnboundTool_Throws()
+    {
+        var (packageId, _, otherPackageId, _) = await CreatePackagesWithToolsAsync();
+        var paramTool = await TestDataFactory.CreateToolWithParametersAsync(_host, packageId);
+
+        // 绑的是另一个包，配置的是这个包里的工具
+        var ex = await Assert.ThrowsAsync<UserFriendlyException>(() => TestDataFactory.CreateAgentAsync(_host, TestDataFactory.Agent(
+            tools: [TestDataFactory.AgentTool(AgentToolType.ToolPackage, otherPackageId)],
+            toolConfigurations: [TestDataFactory.AgentToolConfiguration(paramTool)])));
+        Assert.Contains("未绑定", ex.Message);
+    }
+
+    [Fact]
+    public async Task Create_ConfigurationForToolWithoutParameters_Throws()
+    {
+        var (_, toolId, _, _) = await CreatePackagesWithToolsAsync();
+
+        var ex = await Assert.ThrowsAsync<UserFriendlyException>(() => TestDataFactory.CreateAgentAsync(_host, TestDataFactory.Agent(
+            tools: [TestDataFactory.AgentTool(AgentToolType.Tool, toolId)],
+            toolConfigurations: [TestDataFactory.AgentToolConfiguration(toolId, new Dictionary<string, string> { ["x"] = "y" })])));
+        Assert.Contains("无需配置参数", ex.Message);
     }
 
     [Fact]
@@ -203,19 +396,23 @@ public class AgentTests : IClassFixture<CikeOSTestHost>
     }
 
     [Fact]
-    public async Task Delete_RemovesAgent_AndSoftDeletesTools()
+    public async Task Delete_RemovesAgent_AndSoftDeletesToolsAndConfigurations()
     {
-        var (_, toolId, _, _) = await CreatePackagesWithToolsAsync();
-        var id = await TestDataFactory.CreateAgentAsync(_host, tools: [TestDataFactory.AgentTool(AgentToolType.Tool, toolId)]);
+        var (packageId, _, _, _) = await CreatePackagesWithToolsAsync();
+        var paramTool = await TestDataFactory.CreateToolWithParametersAsync(_host, packageId);
+        var id = await TestDataFactory.CreateAgentAsync(_host, TestDataFactory.Agent(
+            tools: [TestDataFactory.AgentTool(AgentToolType.Tool, paramTool)],
+            toolConfigurations: [TestDataFactory.AgentToolConfiguration(paramTool, new Dictionary<string, string> { ["ak"] = "k" })]));
 
         await _host.PublishAsync(new DeleteAgentCommand(id));
 
         Assert.Null(await TestDataFactory.GetAgentAsync(_host, id));
         using var scope = _host.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<CikeOSDbContext>();
-        var rows = await dbContext.AgentTools.IgnoreQueryFilters().Where(x => x.AgentId == id).ToListAsync();
-        var row = Assert.Single(rows);
-        Assert.True(row.IsDeleted);
+        var toolRow = Assert.Single(await dbContext.AgentTools.IgnoreQueryFilters().Where(x => x.AgentId == id).ToListAsync());
+        Assert.True(toolRow.IsDeleted);
+        var configurationRow = Assert.Single(await dbContext.AgentToolConfigurations.IgnoreQueryFilters().Where(x => x.AgentId == id).ToListAsync());
+        Assert.True(configurationRow.IsDeleted);
     }
 
     [Fact]

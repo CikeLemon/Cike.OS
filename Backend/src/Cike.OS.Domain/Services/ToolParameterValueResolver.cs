@@ -6,9 +6,10 @@ namespace Cike.OS.Domain.Services;
 
 public class ToolParameterValueResolver : ISingletonDependency
 {
-    public IReadOnlyDictionary<string, string> ResolveUserValues(
+    /// <summary>按工具此刻的参数定义解析配置值：只保留有值的已声明 code；必填缺值抛业务异常（运行时不挂载该工具）。</summary>
+    public IReadOnlyDictionary<string, string> ResolveValues(
         IEnumerable<ToolParameterDefinition> parameters,
-        IReadOnlyDictionary<string, string> userValues)
+        IReadOnlyDictionary<string, string> configured)
     {
         var result = new Dictionary<string, string>();
         var declarations = parameters as ToolParameterDefinition[] ?? parameters.ToArray();
@@ -20,7 +21,7 @@ public class ToolParameterValueResolver : ISingletonDependency
                 throw new UserFriendlyException("Tool parameter code cannot be empty.");
             }
 
-            if (userValues.TryGetValue(parameter.Code, out var value) &&
+            if (configured.TryGetValue(parameter.Code, out var value) &&
                 !string.IsNullOrWhiteSpace(value))
             {
                 result[parameter.Code] = value;
@@ -36,14 +37,14 @@ public class ToolParameterValueResolver : ISingletonDependency
 
     public IReadOnlyDictionary<string, string> ResolveValueSlots(
         IReadOnlyDictionary<string, ToolValue> valueSlots,
-        IReadOnlyDictionary<string, string> userValues,
+        IReadOnlyDictionary<string, string> configured,
         IEnumerable<ToolParameterDefinition> parameters)
     {
         var result = new Dictionary<string, string>();
 
         foreach (var (slotName, toolValue) in valueSlots)
         {
-            result[slotName] = Resolve(toolValue, userValues, parameters);
+            result[slotName] = Resolve(toolValue, configured, parameters);
         }
 
         return result;
@@ -51,7 +52,7 @@ public class ToolParameterValueResolver : ISingletonDependency
 
     public string Resolve(
         ToolValue toolValue,
-        IReadOnlyDictionary<string, string> userValues,
+        IReadOnlyDictionary<string, string> configured,
         IEnumerable<ToolParameterDefinition> parameters)
     {
         if (toolValue.Type == ToolValueType.Literal)
@@ -66,7 +67,7 @@ public class ToolParameterValueResolver : ISingletonDependency
                 throw new UserFriendlyException($"Tool parameter '{toolValue.Value}' is not declared.");
             }
 
-            if (!userValues.TryGetValue(toolValue.Value, out var value) ||
+            if (!configured.TryGetValue(toolValue.Value, out var value) ||
                 string.IsNullOrWhiteSpace(value))
             {
                 throw new UserFriendlyException($"Tool parameter '{toolValue.Value}' has no value.");

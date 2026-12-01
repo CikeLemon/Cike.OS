@@ -2,9 +2,10 @@ import type {
   AgentDetailDto,
   AgentOptions,
   AgentToolPackageOptionItemDto,
-  AgentToolOptionItemDto,
   CreateAgentDto,
+  SaveAgentToolConfigurationDto,
   SaveAgentToolDto,
+  ToolParameterDefinition,
   UpdateAgentDto,
 } from '@/api'
 import { AGENT_TOOL_TYPE, SELECT_UNSET, TOOL_MODE, type ReasoningEffortValue, type ReasoningOutputValue, type ResponseFormatTypeValue, type ToolModeValue, type TriStateValue } from '@/lib/agent-options'
@@ -38,6 +39,8 @@ interface AgentFormState {
   // 第二步：工具勾选。整包勾选的工具包 Id，与单选的工具 Id（两者互斥：整包下的工具不能再单选）
   wholePackages: string[]
   toolIds: string[]
+  // 第二步：工具参数配置值，工具 Id → 参数 code → 值。允许残留已取消勾选工具的值，提交时只输出仍生效工具的条目
+  toolConfigurations: Record<string, Record<string, string>>
 }
 
 /** 新建 / 更新的请求体同形（没有不可变字段） */
@@ -101,6 +104,7 @@ function emptyAgentForm(): AgentFormState {
     allowBackgroundResponses: SELECT_UNSET,
     wholePackages: [],
     toolIds: [],
+    toolConfigurations: {},
   }
 }
 
@@ -192,6 +196,7 @@ function agentFormFromDto(agent: AgentDetailDto | null | undefined): AgentFormSt
     allowMultipleToolCalls: booleanToTriState(options?.allowMultipleToolCalls),
     allowBackgroundResponses: booleanToTriState(options?.allowBackgroundResponses),
     ...toolSelectionFromRows(agent?.tools ?? []),
+    toolConfigurations: Object.fromEntries((agent?.toolConfigurations ?? []).map(x => [x.toolId ?? '', { ...(x.values ?? {}) }])),
   }
 }
 
@@ -276,13 +281,14 @@ function optionsFromForm(form: AgentFormState): AgentOptions {
   }
 }
 
-function agentFormToBody(form: AgentFormState): AgentRequestBody {
+function agentFormToBody(form: AgentFormState, options: AgentToolPackageOptionItemDto[] = []): AgentRequestBody {
   return {
     name: form.name.trim(),
     description: form.description.trim() || null,
     instructions: form.instructions.trim(),
     options: optionsFromForm(form),
     tools: toolSelectionToRows(form),
+    toolConfigurations: toolConfigurationsToBody(form, options),
   }
 }
 
@@ -345,29 +351,50 @@ function validateAgentForm(form: AgentFormState): Record<string, string> {
   return Object.assign({}, ...AGENT_FORM_STEPS.map(step => validateAgentStep(form, step)))
 }
 
-/**
- * 新建后要跳去填参数的工具：提交的条目展开成「生效的工具」（单选行本身 + 整包行对应包下的全部工具），
- * 其中声明了参数的。
- */
-function pendingParameterToolIds(rows: SaveAgentToolDto[], options: AgentToolPackageOptionItemDto[]): string[] {
-  const toolsById = new Map<string, AgentToolOptionItemDto>()
-  const toolsByPackage = new Map<string, AgentToolOptionItemDto[]>()
+/** 单选行本身 + 整包行展开成包内全部工具：这些是此刻对 Agent 生效的工具 */
+function effectiveToolIds(rows: SaveAgentToolDto[], options: AgentToolPackageOptionItemDto[]): string[] {
+  const toolsByPackage = new Map<string, string[]>()
   for (const pkg of options) {
-    toolsByPackage.set(pkg.toolPackageId ?? '', pkg.tools ?? [])
-    for (const tool of pkg.tools ?? []) toolsById.set(tool.toolId ?? '', tool)
+    toolsByPackage.set(pkg.toolPackageId ?? '', (pkg.tools ?? []).map(tool => tool.toolId ?? ''))
   }
 
   const effective = new Set<string>()
   for (const row of rows) {
     const targetId = row.targetId ?? ''
     if (row.type === AGENT_TOOL_TYPE.ToolPackage) {
-      for (const tool of toolsByPackage.get(targetId) ?? []) effective.add(tool.toolId ?? '')
-    } else if (toolsById.has(targetId)) {
+      for (const toolId of toolsByPackage.get(targetId) ?? []) effective.add(toolId)
+    } else if (targetId) {
       effective.add(targetId)
     }
   }
 
-  return [...effective].filter(id => (toolsById.get(id)?.parameterCount ?? 0) > 0)
+  return [...effective]
+}
+
+/** 值字典里有非空白值才算配了东西；全空的不提交 */
+function hasAnyValue(values: Record<string, string>): boolean {
+  return Object.values(values).some(value => value.trim() !== '')
+}
+
+/** 请求体里的工具配置：只留仍生效工具的条目（按工具 Id 排序） */
+function toolConfigurationsToBody(form: AgentFormState, options: AgentToolPackageOptionItemDto[]): SaveAgentToolConfigurationDto[] {
+  const effective = new Set(effectiveToolIds(toolSelectionToRows(form), options))
+  return Object.entries(form.toolConfigurations)
+    .filter(([toolId, values]) => effective.has(toolId) && hasAnyValue(values))
+    .map(([toolId, values]) => ({ toolId, values }))
+    .sort((a, b) => Number(a.toolId) - Number(b.toolId))
+}
+
+/** 缺必填的工具：生效工具里有必填参数但值为空 / 空白（供行内标红与保存前的确认框计数） */
+function missingRequiredTools(form: AgentFormState, options: AgentToolPackageOptionItemDto[]): string[] {
+  const parametersByTool = new Map<string, ToolParameterDefinition[]>()
+  for (const pkg of options) {
+    for (const tool of pkg.tools ?? []) parametersByTool.set(tool.toolId ?? '', tool.parameters ?? [])
+  }
+
+  return effectiveToolIds(toolSelectionToRows(form), options).filter(toolId =>
+    (parametersByTool.get(toolId) ?? []).some(parameter => parameter.required && !(form.toolConfigurations[toolId]?.[parameter.code ?? ''] ?? '').trim()),
+  )
 }
 
 export {
@@ -380,12 +407,13 @@ export {
   agentFormToBody,
   agentFormToCreateBody,
   agentFormToUpdateBody,
+  effectiveToolIds,
   emptyAgentForm,
   fromSelectValue,
   fromSliderValue,
   inputToNumber,
+  missingRequiredTools,
   optionsFromForm,
-  pendingParameterToolIds,
   selectWholePackage,
   toggleTool,
   toSelectValue,

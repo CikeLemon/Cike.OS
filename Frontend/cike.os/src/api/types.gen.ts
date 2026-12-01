@@ -42,6 +42,7 @@ export type AgentDetailDto = {
     instructions?: string | null;
     options?: AgentOptions;
     tools?: Array<AgentToolItemDto> | null;
+    toolConfigurations?: Array<AgentToolConfigurationItemDto> | null;
 };
 
 export type AgentItemDto = {
@@ -75,6 +76,13 @@ export type AgentOptions = {
     allowBackgroundResponses?: boolean | null;
 };
 
+export type AgentToolConfigurationItemDto = {
+    toolId?: string;
+    values?: {
+        [key: string]: string;
+    } | null;
+};
+
 export type AgentToolItemDto = {
     type?: AgentToolType;
     targetId?: string;
@@ -85,6 +93,7 @@ export type AgentToolOptionItemDto = {
     name?: string | null;
     type?: ToolType;
     parameterCount?: number;
+    parameters?: Array<ToolParameterDefinition> | null;
 };
 
 export type AgentToolPackageOptionItemDto = {
@@ -207,6 +216,7 @@ export type CreateAgentDto = {
     instructions?: string | null;
     options?: AgentOptions;
     tools?: Array<SaveAgentToolDto> | null;
+    toolConfigurations?: Array<SaveAgentToolConfigurationDto> | null;
 };
 
 export type CreateConversationDto = SendConversationMessageDto & {
@@ -421,6 +431,13 @@ export type RequiredChatToolMode = Omit<ChatToolMode, '$type'> & {
     $type: 'required';
 };
 
+export type SaveAgentToolConfigurationDto = {
+    toolId?: string;
+    values?: {
+        [key: string]: string;
+    } | null;
+};
+
 export type SaveAgentToolDto = {
     type?: AgentToolType;
     targetId?: string;
@@ -430,13 +447,6 @@ export type SaveModelProviderModelDto = {
     name?: string | null;
     description?: string | null;
     tagIds?: Array<string> | null;
-};
-
-export type SaveUserToolConfigurationDto = {
-    toolId?: string;
-    values?: {
-        [key: string]: string;
-    } | null;
 };
 
 export type SendConversationMessageDto = {
@@ -646,6 +656,7 @@ export type UpdateAgentDto = {
     instructions?: string | null;
     options?: AgentOptions;
     tools?: Array<SaveAgentToolDto> | null;
+    toolConfigurations?: Array<SaveAgentToolConfigurationDto> | null;
 };
 
 export type UpdateConversationDto = {
@@ -712,51 +723,6 @@ export type UsageDetails = {
     additionalCounts?: {
         [key: string]: string;
     } | null;
-};
-
-export type UserToolConfigurationDetailDto = {
-    id?: string;
-    createdAt?: string;
-    createdBy?: string;
-    updatedAt?: string;
-    updatedBy?: string;
-    toolId?: string;
-    toolName?: string | null;
-    parameters?: Array<ToolParameterDefinition> | null;
-    values?: {
-        [key: string]: string;
-    } | null;
-};
-
-export type UserToolConfigurationItemDto = {
-    id?: string;
-    createdAt?: string;
-    createdBy?: string;
-    updatedAt?: string;
-    updatedBy?: string;
-    toolId?: string;
-    toolName?: string | null;
-    toolType?: ToolType;
-    toolPackageName?: string | null;
-    toolPackageCategoryName?: string | null;
-    parameters?: Array<ToolParameterDefinition> | null;
-    values?: {
-        [key: string]: string;
-    } | null;
-};
-
-export type UserToolConfigurationItemDtoPagedResultDto = {
-    total?: string;
-    items?: Array<UserToolConfigurationItemDto> | null;
-};
-
-export type UserToolConfigurationToolOptionItemDto = {
-    toolId?: string;
-    toolName?: string | null;
-    toolType?: ToolType;
-    toolPackageName?: string | null;
-    parameters?: Array<ToolParameterDefinition> | null;
-    configured?: boolean;
 };
 
 export type WebSearchToolCallContent = Omit<ToolCallContent, '$type'> & {
@@ -1634,111 +1600,3 @@ export type PostApiV1ToolsResponses = {
 };
 
 export type PostApiV1ToolsResponse = PostApiV1ToolsResponses[keyof PostApiV1ToolsResponses];
-
-export type DeleteApiV1UserToolConfigurationsByIdData = {
-    body?: never;
-    path: {
-        id: string;
-    };
-    query?: never;
-    url: '/api/v1/UserToolConfigurations/{id}';
-};
-
-export type DeleteApiV1UserToolConfigurationsByIdResponses = {
-    /**
-     * OK
-     */
-    200: unknown;
-};
-
-export type GetApiV1UserToolConfigurationsByIdData = {
-    body?: never;
-    path: {
-        id: string;
-    };
-    query?: never;
-    url: '/api/v1/UserToolConfigurations/{id}';
-};
-
-export type GetApiV1UserToolConfigurationsByIdErrors = {
-    /**
-     * Not Found
-     */
-    404: unknown;
-};
-
-export type GetApiV1UserToolConfigurationsByIdResponses = {
-    /**
-     * OK
-     */
-    200: UserToolConfigurationDetailDto;
-};
-
-export type GetApiV1UserToolConfigurationsByIdResponse = GetApiV1UserToolConfigurationsByIdResponses[keyof GetApiV1UserToolConfigurationsByIdResponses];
-
-export type GetApiV1UserToolConfigurationsPagedListData = {
-    body?: never;
-    path?: never;
-    query: {
-        keyword?: string;
-        Page: number;
-        PageSize: number;
-        Sorting?: string;
-    };
-    url: '/api/v1/UserToolConfigurations/PagedList';
-};
-
-export type GetApiV1UserToolConfigurationsPagedListResponses = {
-    /**
-     * OK
-     */
-    200: UserToolConfigurationItemDtoPagedResultDto;
-};
-
-export type GetApiV1UserToolConfigurationsPagedListResponse = GetApiV1UserToolConfigurationsPagedListResponses[keyof GetApiV1UserToolConfigurationsPagedListResponses];
-
-export type GetApiV1UserToolConfigurationsToolOptionsData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/v1/UserToolConfigurations/ToolOptions';
-};
-
-export type GetApiV1UserToolConfigurationsToolOptionsResponses = {
-    /**
-     * OK
-     */
-    200: Array<UserToolConfigurationToolOptionItemDto>;
-};
-
-export type GetApiV1UserToolConfigurationsToolOptionsResponse = GetApiV1UserToolConfigurationsToolOptionsResponses[keyof GetApiV1UserToolConfigurationsToolOptionsResponses];
-
-export type PostApiV1UserToolConfigurationsSaveData = {
-    body: SaveUserToolConfigurationDto;
-    path?: never;
-    query?: never;
-    url: '/api/v1/UserToolConfigurations/Save';
-};
-
-export type PostApiV1UserToolConfigurationsSaveResponses = {
-    /**
-     * OK
-     */
-    200: string;
-};
-
-export type PostApiV1UserToolConfigurationsSaveResponse = PostApiV1UserToolConfigurationsSaveResponses[keyof PostApiV1UserToolConfigurationsSaveResponses];
-
-export type PostApiV1UserToolConfigurationsSaveBatchData = {
-    body: Array<SaveUserToolConfigurationDto>;
-    path?: never;
-    query?: never;
-    url: '/api/v1/UserToolConfigurations/SaveBatch';
-};
-
-export type PostApiV1UserToolConfigurationsSaveBatchResponses = {
-    /**
-     * OK
-     */
-    200: unknown;
-};

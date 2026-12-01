@@ -2,7 +2,7 @@
 
 import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { DeleteApiV1AgentsByIdData, DeleteApiV1AgentsByIdResponses, DeleteApiV1ConversationsByIdData, DeleteApiV1ConversationsByIdResponses, DeleteApiV1ModelProvidersByIdData, DeleteApiV1ModelProvidersByIdResponses, DeleteApiV1TagsByIdData, DeleteApiV1TagsByIdResponses, DeleteApiV1ToolPackageCategoriesByIdData, DeleteApiV1ToolPackageCategoriesByIdResponses, DeleteApiV1ToolPackagesByIdData, DeleteApiV1ToolPackagesByIdResponses, DeleteApiV1ToolsByIdData, DeleteApiV1ToolsByIdResponses, DeleteApiV1UserToolConfigurationsByIdData, DeleteApiV1UserToolConfigurationsByIdResponses, GetApiV1AgentsByIdData, GetApiV1AgentsByIdErrors, GetApiV1AgentsByIdResponses, GetApiV1AgentsPagedListData, GetApiV1AgentsPagedListResponses, GetApiV1AgentsToolOptionsData, GetApiV1AgentsToolOptionsResponses, GetApiV1ConversationsByIdMessagesData, GetApiV1ConversationsByIdMessagesErrors, GetApiV1ConversationsByIdMessagesResponses, GetApiV1ConversationsFilesByFileIdData, GetApiV1ConversationsFilesByFileIdResponses, GetApiV1ConversationsPagedListData, GetApiV1ConversationsPagedListResponses, GetApiV1ModelProvidersByIdData, GetApiV1ModelProvidersByIdErrors, GetApiV1ModelProvidersByIdResponses, GetApiV1ModelProvidersListData, GetApiV1ModelProvidersListResponses, GetApiV1TagsByIdData, GetApiV1TagsByIdErrors, GetApiV1TagsByIdResponses, GetApiV1TagsListData, GetApiV1TagsListResponses, GetApiV1TagsPagedListData, GetApiV1TagsPagedListResponses, GetApiV1ToolPackageCategoriesByIdData, GetApiV1ToolPackageCategoriesByIdErrors, GetApiV1ToolPackageCategoriesByIdResponses, GetApiV1ToolPackageCategoriesListData, GetApiV1ToolPackageCategoriesListResponses, GetApiV1ToolPackagesByIdData, GetApiV1ToolPackagesByIdErrors, GetApiV1ToolPackagesByIdResponses, GetApiV1ToolPackagesPagedListData, GetApiV1ToolPackagesPagedListResponses, GetApiV1ToolsByIdData, GetApiV1ToolsByIdErrors, GetApiV1ToolsByIdResponses, GetApiV1ToolsListData, GetApiV1ToolsListResponses, GetApiV1UserToolConfigurationsByIdData, GetApiV1UserToolConfigurationsByIdErrors, GetApiV1UserToolConfigurationsByIdResponses, GetApiV1UserToolConfigurationsPagedListData, GetApiV1UserToolConfigurationsPagedListResponses, GetApiV1UserToolConfigurationsToolOptionsData, GetApiV1UserToolConfigurationsToolOptionsResponses, GetData, GetResponses, PostApiV1AgentsData, PostApiV1AgentsResponses, PostApiV1ConversationsByIdMessagesByMessageIdRegenerateData, PostApiV1ConversationsByIdMessagesByMessageIdRegenerateResponses, PostApiV1ConversationsByIdMessagesData, PostApiV1ConversationsByIdMessagesResponses, PostApiV1ConversationsData, PostApiV1ConversationsFilesUploadData, PostApiV1ConversationsFilesUploadResponses, PostApiV1ConversationsResponses, PostApiV1ModelProvidersData, PostApiV1ModelProvidersResponses, PostApiV1SkillPackagesUploadData, PostApiV1SkillPackagesUploadResponses, PostApiV1TagsData, PostApiV1TagsResponses, PostApiV1ToolPackageCategoriesData, PostApiV1ToolPackageCategoriesResponses, PostApiV1ToolPackagesData, PostApiV1ToolPackagesResponses, PostApiV1ToolsData, PostApiV1ToolsResponses, PostApiV1UserToolConfigurationsSaveBatchData, PostApiV1UserToolConfigurationsSaveBatchResponses, PostApiV1UserToolConfigurationsSaveData, PostApiV1UserToolConfigurationsSaveResponses, PutApiV1AgentsByIdData, PutApiV1AgentsByIdResponses, PutApiV1ConversationsByIdData, PutApiV1ConversationsByIdResponses, PutApiV1ModelProvidersByIdData, PutApiV1ModelProvidersByIdResponses, PutApiV1TagsByIdData, PutApiV1TagsByIdResponses, PutApiV1ToolPackageCategoriesByIdData, PutApiV1ToolPackageCategoriesByIdResponses, PutApiV1ToolPackagesByIdData, PutApiV1ToolPackagesByIdResponses, PutApiV1ToolsByIdData, PutApiV1ToolsByIdResponses } from './types.gen';
+import type { DeleteApiV1AgentsByIdData, DeleteApiV1AgentsByIdResponses, DeleteApiV1ConversationsByIdData, DeleteApiV1ConversationsByIdResponses, DeleteApiV1ModelProvidersByIdData, DeleteApiV1ModelProvidersByIdResponses, DeleteApiV1TagsByIdData, DeleteApiV1TagsByIdResponses, DeleteApiV1ToolPackageCategoriesByIdData, DeleteApiV1ToolPackageCategoriesByIdResponses, DeleteApiV1ToolPackagesByIdData, DeleteApiV1ToolPackagesByIdResponses, DeleteApiV1ToolsByIdData, DeleteApiV1ToolsByIdResponses, GetApiV1AgentsByIdData, GetApiV1AgentsByIdErrors, GetApiV1AgentsByIdResponses, GetApiV1AgentsPagedListData, GetApiV1AgentsPagedListResponses, GetApiV1AgentsToolOptionsData, GetApiV1AgentsToolOptionsResponses, GetApiV1ConversationsByIdMessagesData, GetApiV1ConversationsByIdMessagesErrors, GetApiV1ConversationsByIdMessagesResponses, GetApiV1ConversationsFilesByFileIdData, GetApiV1ConversationsFilesByFileIdResponses, GetApiV1ConversationsPagedListData, GetApiV1ConversationsPagedListResponses, GetApiV1ModelProvidersByIdData, GetApiV1ModelProvidersByIdErrors, GetApiV1ModelProvidersByIdResponses, GetApiV1ModelProvidersListData, GetApiV1ModelProvidersListResponses, GetApiV1TagsByIdData, GetApiV1TagsByIdErrors, GetApiV1TagsByIdResponses, GetApiV1TagsListData, GetApiV1TagsListResponses, GetApiV1TagsPagedListData, GetApiV1TagsPagedListResponses, GetApiV1ToolPackageCategoriesByIdData, GetApiV1ToolPackageCategoriesByIdErrors, GetApiV1ToolPackageCategoriesByIdResponses, GetApiV1ToolPackageCategoriesListData, GetApiV1ToolPackageCategoriesListResponses, GetApiV1ToolPackagesByIdData, GetApiV1ToolPackagesByIdErrors, GetApiV1ToolPackagesByIdResponses, GetApiV1ToolPackagesPagedListData, GetApiV1ToolPackagesPagedListResponses, GetApiV1ToolsByIdData, GetApiV1ToolsByIdErrors, GetApiV1ToolsByIdResponses, GetApiV1ToolsListData, GetApiV1ToolsListResponses, GetData, GetResponses, PostApiV1AgentsData, PostApiV1AgentsResponses, PostApiV1ConversationsByIdMessagesByMessageIdRegenerateData, PostApiV1ConversationsByIdMessagesByMessageIdRegenerateResponses, PostApiV1ConversationsByIdMessagesData, PostApiV1ConversationsByIdMessagesResponses, PostApiV1ConversationsData, PostApiV1ConversationsFilesUploadData, PostApiV1ConversationsFilesUploadResponses, PostApiV1ConversationsResponses, PostApiV1ModelProvidersData, PostApiV1ModelProvidersResponses, PostApiV1SkillPackagesUploadData, PostApiV1SkillPackagesUploadResponses, PostApiV1TagsData, PostApiV1TagsResponses, PostApiV1ToolPackageCategoriesData, PostApiV1ToolPackageCategoriesResponses, PostApiV1ToolPackagesData, PostApiV1ToolPackagesResponses, PostApiV1ToolsData, PostApiV1ToolsResponses, PutApiV1AgentsByIdData, PutApiV1AgentsByIdResponses, PutApiV1ConversationsByIdData, PutApiV1ConversationsByIdResponses, PutApiV1ModelProvidersByIdData, PutApiV1ModelProvidersByIdResponses, PutApiV1TagsByIdData, PutApiV1TagsByIdResponses, PutApiV1ToolPackageCategoriesByIdData, PutApiV1ToolPackageCategoriesByIdResponses, PutApiV1ToolPackagesByIdData, PutApiV1ToolPackagesByIdResponses, PutApiV1ToolsByIdData, PutApiV1ToolsByIdResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -339,50 +339,6 @@ export const putApiV1ToolsById = <ThrowOnError extends boolean = false>(options:
 export const postApiV1Tools = <ThrowOnError extends boolean = false>(options: Options<PostApiV1ToolsData, ThrowOnError>): RequestResult<PostApiV1ToolsResponses, unknown, ThrowOnError> => (options.client ?? client).post<PostApiV1ToolsResponses, unknown, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/api/v1/Tools',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-export const deleteApiV1UserToolConfigurationsById = <ThrowOnError extends boolean = false>(options: Options<DeleteApiV1UserToolConfigurationsByIdData, ThrowOnError>): RequestResult<DeleteApiV1UserToolConfigurationsByIdResponses, unknown, ThrowOnError> => (options.client ?? client).delete<DeleteApiV1UserToolConfigurationsByIdResponses, unknown, ThrowOnError>({
-    security: [{ scheme: 'bearer', type: 'http' }],
-    url: '/api/v1/UserToolConfigurations/{id}',
-    ...options
-});
-
-export const getApiV1UserToolConfigurationsById = <ThrowOnError extends boolean = false>(options: Options<GetApiV1UserToolConfigurationsByIdData, ThrowOnError>): RequestResult<GetApiV1UserToolConfigurationsByIdResponses, GetApiV1UserToolConfigurationsByIdErrors, ThrowOnError> => (options.client ?? client).get<GetApiV1UserToolConfigurationsByIdResponses, GetApiV1UserToolConfigurationsByIdErrors, ThrowOnError>({
-    security: [{ scheme: 'bearer', type: 'http' }],
-    url: '/api/v1/UserToolConfigurations/{id}',
-    ...options
-});
-
-export const getApiV1UserToolConfigurationsPagedList = <ThrowOnError extends boolean = false>(options: Options<GetApiV1UserToolConfigurationsPagedListData, ThrowOnError>): RequestResult<GetApiV1UserToolConfigurationsPagedListResponses, unknown, ThrowOnError> => (options.client ?? client).get<GetApiV1UserToolConfigurationsPagedListResponses, unknown, ThrowOnError>({
-    security: [{ scheme: 'bearer', type: 'http' }],
-    url: '/api/v1/UserToolConfigurations/PagedList',
-    ...options
-});
-
-export const getApiV1UserToolConfigurationsToolOptions = <ThrowOnError extends boolean = false>(options?: Options<GetApiV1UserToolConfigurationsToolOptionsData, ThrowOnError>): RequestResult<GetApiV1UserToolConfigurationsToolOptionsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetApiV1UserToolConfigurationsToolOptionsResponses, unknown, ThrowOnError>({
-    security: [{ scheme: 'bearer', type: 'http' }],
-    url: '/api/v1/UserToolConfigurations/ToolOptions',
-    ...options
-});
-
-export const postApiV1UserToolConfigurationsSave = <ThrowOnError extends boolean = false>(options: Options<PostApiV1UserToolConfigurationsSaveData, ThrowOnError>): RequestResult<PostApiV1UserToolConfigurationsSaveResponses, unknown, ThrowOnError> => (options.client ?? client).post<PostApiV1UserToolConfigurationsSaveResponses, unknown, ThrowOnError>({
-    security: [{ scheme: 'bearer', type: 'http' }],
-    url: '/api/v1/UserToolConfigurations/Save',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-export const postApiV1UserToolConfigurationsSaveBatch = <ThrowOnError extends boolean = false>(options: Options<PostApiV1UserToolConfigurationsSaveBatchData, ThrowOnError>): RequestResult<PostApiV1UserToolConfigurationsSaveBatchResponses, unknown, ThrowOnError> => (options.client ?? client).post<PostApiV1UserToolConfigurationsSaveBatchResponses, unknown, ThrowOnError>({
-    security: [{ scheme: 'bearer', type: 'http' }],
-    url: '/api/v1/UserToolConfigurations/SaveBatch',
     ...options,
     headers: {
         'Content-Type': 'application/json',

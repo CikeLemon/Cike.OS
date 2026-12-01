@@ -26,5 +26,9 @@ public class UpdateAgentDtoValidator : AbstractValidator<UpdateAgentDto>
             .NotNull().WithMessage("工具列表不能为 null。");
 
         RuleForEach(x => x.Tools).SetValidator(new SaveAgentToolDtoValidator());
+
+        // 工具配置可不提交；提交了就按条校验。必填参数是否有值不在管理端拦（运行时按当前定义解析）
+        RuleForEach(x => x.ToolConfigurations!).SetValidator(new SaveAgentToolConfigurationDtoValidator())
+            .When(x => x.ToolConfigurations != null);
     }
 }

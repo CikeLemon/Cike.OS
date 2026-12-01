@@ -1,9 +1,9 @@
 namespace Cike.OS.Domain.Entities;
 
 /// <summary>
-/// Agent（租户级聚合根）：名称、描述、指令与模型选项（默认值），以及它绑定的工具（<see cref="Tools"/>，聚合内子实体）。
+/// Agent（租户级聚合根）：名称、描述、指令与模型选项（默认值），以及它绑定的工具（<see cref="Tools"/>）与工具参数配置（<see cref="ToolConfigurations"/>），都是聚合内子实体。
 /// 不绑定模型——模型在运行时选择。创建走 <see cref="Create"/>；
-/// 非空 / 长度 / 范围等单字段规则、引用的工具包 / 工具是否存在一律在 FluentValidation 与 Handler，这里只断言同一条工具绑定只出现一次。
+/// 非空 / 长度 / 范围等单字段规则、引用的工具包 / 工具是否存在、配置的工具是否已绑定一律在 FluentValidation 与 Handler，这里只断言同一条工具绑定、同一个工具的配置只出现一次。
 /// </summary>
 public class AgentEntity : FullAuditedAggregateRoot<long>, IMultiTenant
 {
@@ -21,6 +21,9 @@ public class AgentEntity : FullAuditedAggregateRoot<long>, IMultiTenant
     public AgentOptions Options { get; private set; } = new();
 
     public List<AgentTool> Tools { get; private set; } = [];
+
+    /// <summary>工具参数配置：按工具 Id 一条，随 <see cref="SyncToolConfigurations"/> 整体同步。</summary>
+    public List<AgentToolConfiguration> ToolConfigurations { get; private set; } = [];
 
     private AgentEntity()
     {
@@ -76,6 +79,43 @@ public class AgentEntity : FullAuditedAggregateRoot<long>, IMultiTenant
             if (!Tools.Any(x => x.Type == tool.Type && x.TargetId == tool.TargetId))
             {
                 Tools.Add(tool);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 按提交的工具配置整体同步（以工具 Id 为键）：已存在的换值，新出现的追加，未提交的移除。
+    /// 同一个工具只能配一次是聚合内部不变量，输入里重复的在这里被拒。
+    /// </summary>
+    public void SyncToolConfigurations(IEnumerable<AgentToolConfiguration> configurations)
+    {
+        var submitted = new List<AgentToolConfiguration>();
+        foreach (var configuration in configurations)
+        {
+            if (submitted.Any(x => x.ToolId == configuration.ToolId))
+            {
+                throw new UserFriendlyException($"工具「{configuration.ToolId}」的参数配置在同一个 Agent 上只能出现一次。");
+            }
+
+            submitted.Add(configuration);
+        }
+
+        // 从集合移除后，已加载跟踪的条目在保存时一并软删
+        foreach (var configuration in ToolConfigurations.Where(x => !submitted.Any(s => s.ToolId == x.ToolId)).ToList())
+        {
+            ToolConfigurations.Remove(configuration);
+        }
+
+        foreach (var configuration in submitted)
+        {
+            var existing = ToolConfigurations.FirstOrDefault(x => x.ToolId == configuration.ToolId);
+            if (existing == null)
+            {
+                ToolConfigurations.Add(configuration);
+            }
+            else
+            {
+                existing.UpdateValues(configuration.Values);
             }
         }
     }

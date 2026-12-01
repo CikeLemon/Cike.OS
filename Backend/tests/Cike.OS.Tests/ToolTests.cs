@@ -1,8 +1,6 @@
 using Cike.OS.Application.Contracts.Tools.Dtos;
-using Cike.OS.Application.Contracts.UserToolConfigurations.Dtos;
 using Cike.OS.Application.Tools.Commands;
 using Cike.OS.Application.Tools.Queries;
-using Cike.OS.Application.UserToolConfigurations.Commands;
 using Cike.OS.Domain.Entities;
 using Cike.OS.Domain.Shared.Enums;
 using Cike.OS.Domain.Shared.ValueObjects;
@@ -240,26 +238,6 @@ public class ToolTests : IClassFixture<CikeOSTestHost>
         await _host.PublishAsync(query);
         Assert.Equal(ToolType.HttpMcp, query.Result!.Type);
         Assert.IsType<HttpMcpToolSetting>(query.Result.Setting);
-    }
-
-    [Fact]
-    public async Task Delete_CascadesUserToolConfigurations()
-    {
-        var packageId = await CreatePackageAsync();
-        var toolId = await TestDataFactory.CreateToolAsync(_host, packageId);
-
-        await _host.PublishAsync(new SaveUserToolConfigurationCommand(new SaveUserToolConfigurationDto
-        {
-            ToolId = toolId,
-            Values = new Dictionary<string, string>(),
-        }));
-
-        await _host.PublishAsync(new DeleteToolCommand(toolId));
-
-        using var scope = _host.CreateScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<CikeOSDbContext>();
-        Assert.False(await dbContext.UserToolConfigurations.IgnoreQueryFilters().AnyAsync(x => x.ToolId == toolId && !x.IsDeleted));
-        Assert.True(await dbContext.UserToolConfigurations.IgnoreQueryFilters().AnyAsync(x => x.ToolId == toolId && x.IsDeleted));
     }
 
     [Fact]

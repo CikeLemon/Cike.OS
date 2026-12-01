@@ -114,6 +114,21 @@ public class CreateAgentDtoValidatorTests
             .ShouldHaveValidationErrorFor("Tools[0].TargetId");
     }
 
+    [Fact]
+    public void Validate_ToolConfigurations_NullOk_InvalidToolIdOrEmptyKey_HasError()
+    {
+        // 不提交配置合法；提交了就按条校验（必填是否有值不在管理端拦）
+        _validator.TestValidate(Valid(dto => dto.ToolConfigurations = null)).ShouldNotHaveAnyValidationErrors();
+        _validator.TestValidate(Valid(dto => dto.ToolConfigurations = [new SaveAgentToolConfigurationDto { ToolId = 1, Values = null }])).ShouldNotHaveAnyValidationErrors();
+        _validator.TestValidate(Valid(dto => dto.ToolConfigurations = [new SaveAgentToolConfigurationDto { ToolId = 1, Values = new Dictionary<string, string> { ["ak"] = "" } }]))
+            .ShouldNotHaveAnyValidationErrors();
+
+        _validator.TestValidate(Valid(dto => dto.ToolConfigurations = [new SaveAgentToolConfigurationDto { ToolId = 0 }]))
+            .ShouldHaveValidationErrorFor("ToolConfigurations[0].ToolId");
+        _validator.TestValidate(Valid(dto => dto.ToolConfigurations = [new SaveAgentToolConfigurationDto { ToolId = 1, Values = new Dictionary<string, string> { [" "] = "x" } }]))
+            .ShouldHaveValidationErrorFor("ToolConfigurations[0].Values");
+    }
+
     [Theory]
     [InlineData(2.01f)]
     [InlineData(-0.01f)]
@@ -214,14 +229,15 @@ public class UpdateAgentDtoValidatorTests
     [Fact]
     public void Validate_SameRulesAsCreate()
     {
-        var dto = new UpdateAgentDto { Name = "", Instructions = "", Options = new AgentOptions { Temperature = 9 }, Tools = null! };
+        var dto = new UpdateAgentDto { Name = "", Instructions = "", Options = new AgentOptions { Temperature = 9 }, Tools = null!, ToolConfigurations = [new SaveAgentToolConfigurationDto { ToolId = 0 }] };
         var result = _validator.TestValidate(dto);
         result.ShouldHaveValidationErrorFor(x => x.Name);
         result.ShouldHaveValidationErrorFor(x => x.Instructions);
         result.ShouldHaveValidationErrorFor(x => x.Options.Temperature);
         result.ShouldHaveValidationErrorFor(x => x.Tools);
+        result.ShouldHaveValidationErrorFor("ToolConfigurations[0].ToolId");
 
-        _validator.TestValidate(new UpdateAgentDto { Name = "ok", Instructions = "ok", Options = new AgentOptions(), Tools = [] })
+        _validator.TestValidate(new UpdateAgentDto { Name = "ok", Instructions = "ok", Options = new AgentOptions(), Tools = [], ToolConfigurations = [new SaveAgentToolConfigurationDto { ToolId = 1 }] })
             .ShouldNotHaveAnyValidationErrors();
     }
 }

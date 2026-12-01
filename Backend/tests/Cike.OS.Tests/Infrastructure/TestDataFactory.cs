@@ -143,7 +143,9 @@ public static class TestDataFactory
 
     public static SaveAgentToolDto AgentTool(AgentToolType type, long targetId) => new() { Type = type, TargetId = targetId };
 
-    /// <summary>带一个必填敏感参数的工具（供用户工具配置与 Agent 跳转规则的用例造数）。</summary>
+    public static SaveAgentToolConfigurationDto AgentToolConfiguration(long toolId, Dictionary<string, string>? values = null) => new() { ToolId = toolId, Values = values ?? [] };
+
+    /// <summary>带一个必填敏感参数的工具（供 Agent 工具配置的用例造数）。</summary>
     public static Task<long> CreateToolWithParametersAsync(CikeOSTestHost host, long packageId, string? name = null) =>
         CreateToolAsync(host, packageId, name: name ?? $"带参数工具-{Guid.NewGuid():N}", parameters:
         [
@@ -156,13 +158,15 @@ public static class TestDataFactory
         string? description = null,
         string instructions = "You are a helpful assistant.",
         AgentOptions? options = null,
-        IReadOnlyList<SaveAgentToolDto>? tools = null) => new()
+        IReadOnlyList<SaveAgentToolDto>? tools = null,
+        IReadOnlyList<SaveAgentToolConfigurationDto>? toolConfigurations = null) => new()
     {
         Name = name ?? NewAgentName(),
         Description = description,
         Instructions = instructions,
         Options = options ?? new AgentOptions(),
         Tools = tools?.ToList() ?? [],
+        ToolConfigurations = toolConfigurations?.ToList(),
     };
 
     /// <summary>Agent 的更新输入：与新建同形（没有不可变字段）。</summary>
@@ -173,6 +177,7 @@ public static class TestDataFactory
         Instructions = dto.Instructions,
         Options = dto.Options,
         Tools = dto.Tools,
+        ToolConfigurations = dto.ToolConfigurations,
     };
 
     public static async Task<long> CreateAgentAsync(CikeOSTestHost host, CreateAgentDto? dto = null, IReadOnlyList<SaveAgentToolDto>? tools = null)
@@ -185,7 +190,7 @@ public static class TestDataFactory
     public static Task UpdateAgentAsync(CikeOSTestHost host, long agentId, UpdateAgentDto dto) =>
         host.PublishAsync(new UpdateAgentCommand(agentId, dto));
 
-    /// <summary>读回一个 Agent（含工具条目）；不存在时为 null。</summary>
+    /// <summary>读回一个 Agent（含工具条目与工具配置）；不存在时为 null。</summary>
     public static async Task<AgentDetailDto?> GetAgentAsync(CikeOSTestHost host, long agentId)
     {
         var query = new GetAgentDetailQuery(agentId);

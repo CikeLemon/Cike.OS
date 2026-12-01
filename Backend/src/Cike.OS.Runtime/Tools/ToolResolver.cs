@@ -7,8 +7,8 @@ using ModelContextProtocol.Client;
 namespace Cike.OS.Runtime;
 
 /// <summary>
-/// MCP 连接池（进程内单例，活对象不进 Redis）：键 = (租户, 工具 Id, 工具版本, 有参数时含用户 Id)。
-/// 工具声明了参数就是用户专属连接，否则全租户共用；空闲超时 + 上限 LRU；连接异常立即驱逐，下轮重连。
+/// MCP 连接池（进程内单例，活对象不进 Redis）：键 = (租户, 工具 Id, 工具版本, 有参数时含 Agent Id, 参数值)。
+/// 工具声明了参数就是 Agent 专属连接，否则全租户共用；空闲超时 + 上限 LRU；连接异常立即驱逐，下轮重连。
 /// </summary>
 public sealed class McpConnectionCache(
     IMcpConnectionFactory connectionFactory,
@@ -20,17 +20,17 @@ public sealed class McpConnectionCache(
         public DateTime LastUsedUtc { get; set; }
     }
 
-    private sealed record Key(long TenantId, long ToolId, long Version, string? UserId, string Values);
+    private sealed record Key(long TenantId, long ToolId, long Version, long? AgentId, string Values);
 
     private readonly ConcurrentDictionary<Key, Entry> _entries = new();
     private readonly ConcurrentDictionary<Key, SemaphoreSlim> _locks = new();
 
-    public async Task<McpConnection> GetOrCreateAsync(Tool tool, long tenantId, string? userId, IReadOnlyDictionary<string, string> values, CancellationToken cancellationToken = default)
+    public async Task<McpConnection> GetOrCreateAsync(Tool tool, long tenantId, long? agentId, IReadOnlyDictionary<string, string> values, CancellationToken cancellationToken = default)
     {
         EvictIdle();
 
         // 参数值进键：解析后的连接参数变了就是另一条连接
-        var key = new Key(tenantId, tool.Id, tool.UpdatedAt.Ticks, tool.Parameters.Count > 0 ? userId : null, string.Join(";", values.OrderBy(x => x.Key).Select(x => $"{x.Key}={x.Value}")));
+        var key = new Key(tenantId, tool.Id, tool.UpdatedAt.Ticks, tool.Parameters.Count > 0 ? agentId : null, string.Join(";", values.OrderBy(x => x.Key).Select(x => $"{x.Key}={x.Value}")));
         if (_entries.TryGetValue(key, out var hit))
         {
             hit.LastUsedUtc = DateTime.UtcNow;
@@ -65,18 +65,9 @@ public sealed class McpConnectionCache(
     }
 
     /// <summary>连接调用抛异常时驱逐，下次重新握手。</summary>
-    public void Evict(Tool tool, long tenantId, string? userId)
+    public void Evict(Tool tool, long tenantId, long? agentId)
     {
-        foreach (var key in _entries.Keys.Where(x => x.TenantId == tenantId && x.ToolId == tool.Id && x.UserId == (tool.Parameters.Count > 0 ? userId : null)).ToList())
-        {
-            Remove(key);
-        }
-    }
-
-    /// <summary>用户保存了某工具的参数配置：驱逐该用户在这个工具上的连接。</summary>
-    public void EvictUser(long tenantId, string userId, long toolId)
-    {
-        foreach (var key in _entries.Keys.Where(x => x.TenantId == tenantId && x.UserId == userId && x.ToolId == toolId).ToList())
+        foreach (var key in _entries.Keys.Where(x => x.TenantId == tenantId && x.ToolId == tool.Id && x.AgentId == (tool.Parameters.Count > 0 ? agentId : null)).ToList())
         {
             Remove(key);
         }
@@ -187,11 +178,11 @@ public sealed class McpToolConnectionFactory : IMcpConnectionFactory, ISingleton
 }
 
 /// <summary>
-/// 工具解析：把 Agent 的工具绑定展开成能挂到 Agent 上的函数；声明了参数而当前用户缺必填值的工具不挂载并给出提示。
+/// 工具解析：把 Agent 的工具绑定展开成能挂到 Agent 上的函数；声明了参数而 Agent 缺必填值的工具不挂载并给出提示。
+/// 参数值来自 Agent 聚合上的工具配置，按工具此刻的参数定义解析。
 /// </summary>
 public sealed class ToolResolver(
     IReadOnlyRepository<Tool, long> toolRepository,
-    IReadOnlyRepository<UserToolConfiguration, long> userToolConfigurationRepository,
     ToolParameterValueResolver parameterResolver,
     McpConnectionCache connectionCache,
     SkillToolFactory skillToolFactory,
@@ -201,18 +192,15 @@ public sealed class ToolResolver(
 
     public async Task<Resolution> ResolveAsync(TurnRequest request, CancellationToken cancellationToken = default)
     {
-        var bindings = request.Agent.Tools;
+        var agent = request.Agent;
+        var bindings = agent.Tools;
         var packageIds = bindings.Where(x => x.Type == AgentToolType.ToolPackage).Select(x => x.TargetId).Distinct().ToList();
         var toolIds = bindings.Where(x => x.Type == AgentToolType.Tool).Select(x => x.TargetId).Distinct().ToList();
 
         using var _ = toolRepository.BeginAsNoTracking();
         var tools = await toolRepository.GetListAsync(x => packageIds.Contains(x.ToolPackageId) || toolIds.Contains(x.Id), cancellationToken: cancellationToken);
 
-        var effectiveIds = tools.Select(x => x.Id).ToList();
-        var configurations = request.UserId == null
-            ? []
-            : await userToolConfigurationRepository.GetListAsync(x => x.UserId == request.UserId && effectiveIds.Contains(x.ToolId), cancellationToken: cancellationToken);
-        var valuesByTool = configurations.ToDictionary(x => x.ToolId, x => (IReadOnlyDictionary<string, string>)x.Values);
+        var valuesByTool = agent.ToolConfigurations.ToDictionary(x => x.ToolId, x => (IReadOnlyDictionary<string, string>)x.Values);
 
         var functions = new List<AIFunction>();
         var notices = new List<string>();
@@ -228,7 +216,7 @@ public sealed class ToolResolver(
                     continue;
                 }
 
-                values = parameterResolver.ResolveUserValues(tool.Parameters, configured);
+                values = parameterResolver.ResolveValues(tool.Parameters, configured);
             }
 
             try
@@ -240,14 +228,14 @@ public sealed class ToolResolver(
                         break;
                     case ToolType.HttpMcp:
                     case ToolType.StdioMcp:
-                        var connection = await connectionCache.GetOrCreateAsync(tool, request.TenantId, request.UserId, values, cancellationToken);
+                        var connection = await connectionCache.GetOrCreateAsync(tool, request.TenantId, agent.Id, values, cancellationToken);
                         functions.AddRange(connection.Tools);
                         break;
                 }
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                connectionCache.Evict(tool, request.TenantId, request.UserId);
+                connectionCache.Evict(tool, request.TenantId, agent.Id);
                 logger.LogWarning(exception, "Tool {ToolId} is skipped because its connection failed.", tool.Id);
                 notices.Add($"工具「{tool.Name}」连接失败，本轮未挂载。");
             }
@@ -294,10 +282,10 @@ public sealed class SkillToolFactory(IOptions<ConversationRuntimeOptions> option
     }
 }
 
-/// <summary>打开会话时后台预热该 Agent 的全部 MCP 连接，首条消息不等握手。</summary>
-public sealed class ToolWarmer(IServiceScopeFactory scopeFactory, McpConnectionCache connectionCache, ILogger<ToolWarmer> logger) : ISingletonDependency
+/// <summary>打开会话时后台预热该 Agent 的全部 MCP 连接（按 Agent 配置的参数值），首条消息不等握手。</summary>
+public sealed class ToolWarmer(IServiceScopeFactory scopeFactory, McpConnectionCache connectionCache, ToolParameterValueResolver parameterResolver, ILogger<ToolWarmer> logger) : ISingletonDependency
 {
-    public void WarmInBackground(long tenantId, long agentId, string? userId)
+    public void WarmInBackground(long tenantId, long agentId)
     {
         _ = Task.Run(async () =>
         {
@@ -306,8 +294,8 @@ public sealed class ToolWarmer(IServiceScopeFactory scopeFactory, McpConnectionC
                 using var scope = scopeFactory.CreateScope();
                 var agentRepository = scope.ServiceProvider.GetRequiredService<IReadOnlyRepository<AgentEntity, long>>();
                 var toolRepository = scope.ServiceProvider.GetRequiredService<IReadOnlyRepository<Tool, long>>();
-                var tools = await agentRepository.GetListAsync(x => x.Id == agentId, cancellationToken: CancellationToken.None);
-                var agent = tools.FirstOrDefault();
+                var agents = await agentRepository.ToListAsync(agentRepository.WithDetails(x => x.Tools, x => x.ToolConfigurations).Where(x => x.Id == agentId), CancellationToken.None);
+                var agent = agents.FirstOrDefault();
                 if (agent == null)
                 {
                     return;
@@ -319,9 +307,23 @@ public sealed class ToolWarmer(IServiceScopeFactory scopeFactory, McpConnectionC
                 var candidates = await toolRepository.GetListAsync(
                     x => (x.Type == ToolType.HttpMcp || x.Type == ToolType.StdioMcp) && (packageIds.Contains(x.ToolPackageId) || toolIds.Contains(x.Id)),
                     cancellationToken: CancellationToken.None);
-                foreach (var tool in candidates.Where(x => x.Parameters.Count == 0))
+                var valuesByTool = agent.ToolConfigurations.ToDictionary(x => x.ToolId, x => x.Values);
+                foreach (var tool in candidates)
                 {
-                    await connectionCache.GetOrCreateAsync(tool, tenantId, userId, new Dictionary<string, string>(), CancellationToken.None);
+                    // 与 ResolveAsync 同口径：有参数但未配置 / 必填缺值的工具运行时不会挂载，不预热（不能让它抛出去中断整批）
+                    IReadOnlyDictionary<string, string> values = new Dictionary<string, string>();
+                    if (tool.Parameters.Count > 0)
+                    {
+                        if (!valuesByTool.TryGetValue(tool.Id, out var configured)
+                            || tool.Parameters.Any(p => p.Required && string.IsNullOrWhiteSpace(configured.GetValueOrDefault(p.Code))))
+                        {
+                            continue;
+                        }
+
+                        values = parameterResolver.ResolveValues(tool.Parameters, configured);
+                    }
+
+                    await connectionCache.GetOrCreateAsync(tool, tenantId, agent.Id, values, CancellationToken.None);
                 }
             }
             catch (Exception exception)

@@ -9,7 +9,7 @@
   <ItemGroup>
     <PackageReference Include="Cike.Caching" Version="$(CikeVersion)" />
     <PackageReference Include="Cike.Contracts" Version="$(CikeVersion)" />
-    <PackageReference Include="Cike.Auth" Version="$(CikeVersion)" />
+    <PackageReference Include="Cike.MultiTenancy" Version="$(CikeVersion)" />
   </ItemGroup>
 
   <ItemGroup>

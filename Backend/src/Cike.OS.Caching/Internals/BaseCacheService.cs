@@ -1,6 +1,6 @@
-using Cike.Auth.MultiTenant;
+using Cike.MultiTenancy;
 
-namespace Cike.Workflow.Caching.Internals;
+namespace Cike.OS.Caching.Internals;
 
 internal class BaseCacheService<TModel>(IMultilevelCacheClient multilevelCacheClient, ICurrentTenant currentTenant) : ICacheService<TModel> where TModel : EntityDto<long>, IMultiTenant
 {
@@ -19,12 +19,18 @@ internal class BaseCacheService<TModel>(IMultilevelCacheClient multilevelCacheCl
         return result.Where(e => e != null).Where(filter.Compile()!).Select(e => e!).ToList();
     }
 
+    public async Task<IEnumerable<TModel>> GetListAsync(IEnumerable<long> ids, CancellationToken cancellationToken = default)
+    {
+        var result = await multilevelCacheClient.GetListAsync<TModel>(ids!.Select(e => e.ToString()).ToArray());
+        return result.Where(e => e != null).ToList()!;
+    }
+
     public async Task RemoveAsync(long id, CancellationToken cancellationToken = default)
     {
         await RemoveRangeAsync([id], cancellationToken);
     }
 
-    public async Task RemoveRangeAsync(IEnumerable<long> ids, CancellationToken cancellationToken = default)
+    public virtual async Task RemoveRangeAsync(IEnumerable<long> ids, CancellationToken cancellationToken = default)
     {
         await multilevelCacheClient.RemoveAsync<TModel>(ids.Select(e => e.ToString()).ToArray());
         await RemoveIdListAsync(ids, cancellationToken);
@@ -35,7 +41,7 @@ internal class BaseCacheService<TModel>(IMultilevelCacheClient multilevelCacheCl
         await SetListAsync([model], cancellationToken);
     }
 
-    public async Task SetListAsync(IEnumerable<TModel> models, CancellationToken cancellationToken = default)
+    public virtual async Task SetListAsync(IEnumerable<TModel> models, CancellationToken cancellationToken = default)
     {
         await multilevelCacheClient.SetListAsync(models.ToDictionary(e => e.Id.ToString(), e => e ?? null));
         await SetIdListAsync(models.Select(e => e.Id), cancellationToken);

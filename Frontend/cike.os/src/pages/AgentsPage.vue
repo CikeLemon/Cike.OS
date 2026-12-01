@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { AgentDetailDto, AgentItemDto, AgentToolPackageOptionItemDto } from '@/api'
-import { deleteApiV1AgentsById, getApiV1AgentsById, getApiV1AgentsPagedList, getApiV1AgentsToolOptions, getApiV1UserToolConfigurationsToolOptions } from '@/api'
+import { deleteApiV1AgentsById, getApiV1AgentsById, getApiV1AgentsPagedList, getApiV1AgentsToolOptions } from '@/api'
 import { Plus, Search } from '@lucide/vue'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -128,19 +128,8 @@ async function confirmDelete() {
   }
 }
 
-/** 新建后绑定的工具里有「要填且还没填」参数的 → 跳到「工具参数」并预选；编辑只刷新列表 */
-async function onSaved(payload: { created: boolean; name: string; pendingToolIds: string[] }) {
-  if (payload.created && payload.pendingToolIds.length > 0) {
-    // 已经配过参数的工具不算待配置（否则跳过去预选是空的）
-    const options = await getApiV1UserToolConfigurationsToolOptions()
-    const configured = new Set((options.data ?? []).filter(x => x.configured).map(x => x.toolId ?? ''))
-    const pending = payload.pendingToolIds.filter(id => !configured.has(id))
-    if (pending.length > 0) {
-      toast.info(`有 ${pending.length} 个工具需要配置参数。`)
-      router.push({ path: '/tool-configurations', query: { tools: pending.join(','), from: payload.name } })
-      return
-    }
-  }
+/** 保存成功后刷新列表（新建与编辑都一样） */
+function onSaved() {
   load()
 }
 

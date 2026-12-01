@@ -1,5 +1,4 @@
-using Cike.Workflow.Caching;
-using Cike.Workflow.Caching.Internals;
+using Cike.OS.Caching.Internals;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using System;

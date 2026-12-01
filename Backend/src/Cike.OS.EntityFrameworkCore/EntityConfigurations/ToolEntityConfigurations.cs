@@ -74,25 +74,3 @@ public class ToolPackageCategoryEntityConfiguration : IEntityTypeConfiguration<T
         builder.HasIndex(x => x.TenantId);
     }
 }
-
-public class UserToolConfigurationEntityConfiguration : IEntityTypeConfiguration<UserToolConfiguration>
-{
-    public void Configure(EntityTypeBuilder<UserToolConfiguration> builder)
-    {
-        builder.Property(x => x.Id).ValueGeneratedNever();
-
-        builder.Property(x => x.UserId)
-            .HasMaxLength(64);
-
-        builder.Property(x => x.Values)
-            .HasConversion(
-                values => JsonHelper.Serialize(values),
-                json => JsonHelper.Deserialize<Dictionary<string, string>>(json) ?? new Dictionary<string, string>())
-            .HasColumnType("json");
-
-        builder.HasIndex(x => x.TenantId);
-        builder.HasIndex(x => x.UserId);
-        builder.HasIndex(x => x.ToolId);
-        builder.HasIndex(x => new { x.TenantId, x.UserId, x.ToolId });
-    }
-}

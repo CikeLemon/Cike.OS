@@ -1,6 +1,7 @@
 # Spec: Agent 增删改查（含工具绑定）与「工具参数」模块
 
 > Triage: `ready-for-agent`
+> **2026-12-01 修订（spec 0015）**：用户工具配置已整体删除，改为 Agent 聚合内的工具配置子实体、随 Agent 表单行内配置；本文中「用户工具配置」「工具参数」模块、保存后跳转规则、第 20–29 条用户故事与「用户工具配置的新增用例」一节**全部作废**，以 spec 0015 为准。
 > **2026-11-28 修订（spec 0011）**：① Agent 第二步的选择树改为「工具包 → 工具」两层，下文「分类 → 工具包」分组的描述作废；② 「现有 Save / Get / Delete 不动」作废——`GET /UserToolConfigurations/{id}` 补全为返回 ToolName / Parameters / Values，并成为编辑弹窗的唯一回填来源（编辑一律调详情，禁止拿卡片行回填）；③ 本文所有裸 `XxxDto` / `XxxListDto` 类型名按 spec 0011 的映射改名。
 > 术语遵循根 `CONTEXT.md`（Agent、Agent 工具、用户工具配置、工具参数）；结构决策见 `docs/adr/0008-agent不绑模型与工具绑定合并为单表.md`；值对象直接作 API 契约见 ADR 0003；聚合内子实体写法、校验三层划分、DTO 继承、分页透传见 `Backend/AGENTS.md`。
 > 2026-11-27 经设计访谈七轮定稿。仓库现状：`AgentEntity` / `AgentOptions` / `AgentTool` / `AgentToolPackage` 只有实体与 EF 映射，没有任何用例与端点；`AgentsPage` 是占位页；`UserToolConfiguration` 已有单条 Save / Get / Delete。本 spec 是实现的唯一标准。

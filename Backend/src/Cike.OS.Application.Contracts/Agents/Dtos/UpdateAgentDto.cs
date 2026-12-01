@@ -14,4 +14,7 @@ public class UpdateAgentDto
     public AgentOptions Options { get; set; } = new();
 
     public List<SaveAgentToolDto> Tools { get; set; } = [];
+
+    /// <summary>提交的是期望的完整工具配置列表（按工具 Id 一条），没提交的条目会被移除；null 与空列表等价。</summary>
+    public List<SaveAgentToolConfigurationDto>? ToolConfigurations { get; set; }
 }

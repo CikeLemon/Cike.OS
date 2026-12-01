@@ -2,16 +2,16 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using Cike.OS.Application.Agents.Commands;
 using Cike.OS.Application.Tags.Commands;
 using Cike.OS.Application.ToolPackageCategories.Commands;
 using Cike.OS.Application.ToolPackages.Commands;
 using Cike.OS.Application.Tools.Commands;
-using Cike.OS.Application.UserToolConfigurations.Commands;
+using Cike.OS.Application.Contracts.Agents.Dtos;
 using Cike.OS.Application.Contracts.Tags.Dtos;
 using Cike.OS.Application.Contracts.ToolPackageCategories.Dtos;
 using Cike.OS.Application.Contracts.ToolPackages.Dtos;
 using Cike.OS.Application.Contracts.Tools.Dtos;
-using Cike.OS.Application.Contracts.UserToolConfigurations.Dtos;
 using Cike.OS.Domain.Shared.Enums;
 using Cike.OS.Domain.Shared.ValueObjects;
 using Cike.OS.Tests.Infrastructure;
@@ -113,36 +113,34 @@ public class DtoShapeHttpTests : IClassFixture<ServiceOpenTestHost>
     }
 
     [Fact]
-    public async Task UserToolConfiguration_Get_ReturnsToolNameParametersValues_Or404()
+    public async Task Agent_CreateWithToolConfigurations_DetailEchoesThem_OldUserToolConfigurationRoutesGone()
     {
         var (_, _, toolId, _, _) = await CreateToolAsync();
         using var http = _host.CreateClient();
 
-        // 当前用户尚未配置：404
-        var missing = await http.GetAsync($"/api/v1/UserToolConfigurations/{toolId}");
-        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
-
-        var saved = await http.PostAsync("/api/v1/UserToolConfigurations/Save", Json(new
+        var created = await http.PostAsync("/api/v1/Agents", Json(new
         {
-            toolId,
-            values = new Dictionary<string, string> { ["ak"] = "sk-shape" },
+            name = $"形状 Agent-{Guid.NewGuid():N}",
+            instructions = "你是一名客服。",
+            options = new AgentOptions(),
+            tools = new[] { new { type = AgentToolType.Tool, targetId = toolId } },
+            toolConfigurations = new[] { new { toolId, values = new Dictionary<string, string> { ["ak"] = "sk-agent" } } },
         }));
-        saved.EnsureSuccessStatusCode();
+        created.EnsureSuccessStatusCode();
+        var id = await created.Content.ReadFromJsonAsync<JsonElement>();
 
-        var detail = await GetJsonAsync(http, $"/api/v1/UserToolConfigurations/{toolId}");
-        Assert.Equal(toolId.ToString(), detail.GetProperty("toolId").GetString());
-        Assert.Equal("sk-shape", detail.GetProperty("values").GetProperty("ak").GetString());
-        Assert.Equal("ak", Assert.Single(detail.GetProperty("parameters").EnumerateArray()).GetProperty("code").GetString());
-        Assert.False(string.IsNullOrEmpty(detail.GetProperty("toolName").GetString()));
+        var detail = await GetJsonAsync(http, $"/api/v1/Agents/{id.GetString()}");
+        var configuration = Assert.Single(detail.GetProperty("toolConfigurations").EnumerateArray());
+        Assert.Equal(toolId.ToString(), configuration.GetProperty("toolId").GetString());
+        Assert.Equal("sk-agent", configuration.GetProperty("values").GetProperty("ak").GetString());
 
-        // 卡片不带工具描述，候选不带配置时间
-        var page = await GetJsonAsync(http, "/api/v1/UserToolConfigurations/PagedList?Page=1&PageSize=100");
-        var card = Assert.Single(page.GetProperty("items").EnumerateArray(), x => x.GetProperty("toolId").GetString() == toolId.ToString());
-        Assert.False(card.TryGetProperty("toolDescription", out _));
-        var options = await http.GetFromJsonAsync<List<JsonElement>>("/api/v1/UserToolConfigurations/ToolOptions");
-        var option = Assert.Single(options!, x => x.GetProperty("toolId").GetString() == toolId.ToString());
-        Assert.False(option.TryGetProperty("configuredAt", out _));
-        Assert.True(option.GetProperty("configured").GetBoolean());
+        // 列表行不带配置
+        var page = await GetJsonAsync(http, "/api/v1/Agents/PagedList?Page=1&PageSize=100");
+        var row = Assert.Single(page.GetProperty("items").EnumerateArray(), x => x.GetProperty("id").GetString() == id.GetString());
+        Assert.False(row.TryGetProperty("toolConfigurations", out _));
+
+        // 用户工具配置的路由随端点类一起消失
+        Assert.Equal(HttpStatusCode.NotFound, (await http.GetAsync("/api/v1/UserToolConfigurations/PagedList")).StatusCode);
     }
 
     [Fact]

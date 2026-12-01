@@ -221,9 +221,9 @@ public class ConversationCommandHandler(
     }
 
     /// <summary>打开会话（拉历史）时后台预热该 Agent 的 MCP 连接，首条消息不等握手。</summary>
-    public void WarmTools(Conversation conversation, string? userId)
+    public void WarmTools(Conversation conversation)
     {
-        toolWarmer.WarmInBackground(conversation.TenantId, conversation.AgentId, userId);
+        toolWarmer.WarmInBackground(conversation.TenantId, conversation.AgentId);
     }
 
     private async Task<AgentRun> CreateRunAsync(
@@ -271,7 +271,7 @@ public class ConversationCommandHandler(
     private async Task<AgentEntity?> FindAgentAsync(long id, CancellationToken cancellationToken)
     {
         using var _ = agentRepository.BeginAsNoTracking();
-        var agents = await agentRepository.ToListAsync(agentRepository.WithDetails(x => x.Tools).Where(x => x.Id == id), cancellationToken);
+        var agents = await agentRepository.ToListAsync(agentRepository.WithDetails(x => x.Tools, x => x.ToolConfigurations).Where(x => x.Id == id), cancellationToken);
         return agents.FirstOrDefault();
     }
 

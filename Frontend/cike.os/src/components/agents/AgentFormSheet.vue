@@ -14,14 +14,14 @@ import {
   agentFormToBody,
   emptyAgentForm,
   fromSelectValue,
-  pendingParameterToolIds,
+  missingRequiredTools,
   toSelectValue,
-  toolSelectionToRows,
   validateAgentForm,
   validateAgentStep,
   type AgentFormState,
   type AgentFormStep,
 } from '@/components/agents/agent-form'
+import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -45,11 +45,10 @@ import {
   type ToolModeValue,
 } from '@/lib/agent-options'
 
-/** 保存成功后交给页面决定去哪：新建且绑定了带参数的工具时，页面带着这些工具 Id 跳去「工具参数」 */
+/** 保存成功后交给页面刷新列表 */
 interface AgentSavedPayload {
   created: boolean
   name: string
-  pendingToolIds: string[]
 }
 
 const props = defineProps<{
@@ -78,6 +77,10 @@ const saving = ref(false)
 const step = ref<AgentFormStep>(AGENT_FORM_STEP.Basic)
 /** 已走过的步骤（步骤头只能回到这些步）：新建只有 ①，编辑两步全开 */
 const visitedSteps = ref<ReadonlySet<AgentFormStep>>(new Set([AGENT_FORM_STEP.Basic]))
+/** 缺必填参数的工具：行内标红 + 保存前确认 */
+const missingRequired = computed(() => missingRequiredTools(form, props.toolOptions))
+/** 保存前的确认框：「N 个工具缺少必填参数，仍要保存？」 */
+const confirmOpen = ref(false)
 
 const isEdit = computed(() => Boolean(props.agent))
 
@@ -181,10 +184,21 @@ async function submit() {
     return
   }
 
+  // 带必填参数没填的工具允许保存（运行时不挂载），但要先确认
+  if (missingRequired.value.length > 0) {
+    confirmOpen.value = true
+    return
+  }
+
+  await save()
+}
+
+async function save() {
+  confirmOpen.value = false
   saving.value = true
   try {
-    // 新建与更新的请求体同形：全部字段 + 期望的完整工具条目列表
-    const body = agentFormToBody(form)
+    // 新建与更新的请求体同形：全部字段 + 期望的完整工具条目与配置列表
+    const body = agentFormToBody(form, props.toolOptions)
     const result = props.agent
       ? await putApiV1AgentsById({ path: { id: props.agent.id ?? '' }, body })
       : await postApiV1Agents({ body })
@@ -195,9 +209,7 @@ async function submit() {
     }
 
     toast.success(isEdit.value ? 'Agent 已更新。' : 'Agent 已创建。')
-    // 新建后：绑定的工具里有要用户填参数的，页面跳去「工具参数」；编辑不检测
-    const pendingToolIds = props.agent ? [] : pendingParameterToolIds(toolSelectionToRows(form), props.toolOptions)
-    emit('saved', { created: !props.agent, name: body.name ?? '', pendingToolIds })
+    emit('saved', { created: !props.agent, name: body.name ?? '' })
     emit('update:open', false)
   } finally {
     saving.value = false
@@ -432,14 +444,16 @@ async function submit() {
           </section>
         </template>
 
-        <!-- 第二步：绑定工具（可选，不选也能保存） -->
+        <!-- 第二步：绑定工具（可选，不选也能保存）；带参数的工具行内填值 -->
         <section v-else class="grid gap-3">
           <p v-if="toolOptions.length === 0" class="text-muted-foreground rounded-lg border border-dashed p-6 text-center text-sm">还没有可选的工具，先去「工具包」里建工具。</p>
           <AgentToolPicker
             v-else
             v-model:whole-packages="form.wholePackages"
             v-model:tool-ids="form.toolIds"
+            v-model:tool-configurations="form.toolConfigurations"
             :options="toolOptions"
+            :missing-required="missingRequired"
             :disabled="saving"
           />
         </section>
@@ -462,6 +476,24 @@ async function submit() {
           保存
         </Button>
       </SheetFooter>
+
+    <!-- 缺必填参数的工具：允许保存（运行时不挂载），先确认 -->
+    <AlertDialog :open="confirmOpen" @update:open="confirmOpen = $event">
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>有 {{ missingRequired.length }} 个工具缺少必填参数</AlertDialogTitle>
+          <AlertDialogDescription>这些工具保存后不会被挂载，等 Agent 配置了全部必填值才会生效。仍要保存？</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel @click="confirmOpen = false">回去填写</AlertDialogCancel>
+          <!-- 确认用普通按钮：AlertDialogAction 会先关闭再触发，不能承载保存逻辑 -->
+          <Button :disabled="saving" @click="save">
+            <LoaderCircle v-if="saving" class="animate-spin" />
+            仍要保存
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
     </SheetContent>
   </Sheet>
 </template>

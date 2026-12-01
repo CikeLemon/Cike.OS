@@ -77,7 +77,7 @@ public class ConversationRuntimeTests : IClassFixture<CikeOSTestHost>
     }
 
     [Fact]
-    public async Task ConnectionCache_KeysByUser_WhenToolHasParameters()
+    public async Task ConnectionCache_KeysByAgent_WhenToolHasParameters()
     {
         using var scope = _host.CreateScope();
         var cache = scope.ServiceProvider.GetRequiredService<McpConnectionCache>();
@@ -89,18 +89,43 @@ public class ConversationRuntimeTests : IClassFixture<CikeOSTestHost>
             [new ToolParameterDefinition { Code = "ak", Name = "key" }],
             new HttpMcpToolSetting { Name = "b", Endpoint = "http://localhost/mcp" });
 
-        await cache.GetOrCreateAsync(withoutParams, 0, "u1", new Dictionary<string, string>());
-        await cache.GetOrCreateAsync(withoutParams, 0, "u2", new Dictionary<string, string>());
-        await cache.GetOrCreateAsync(withParams, 0, "u1", new Dictionary<string, string> { ["ak"] = "v" });
-        await cache.GetOrCreateAsync(withParams, 0, "u2", new Dictionary<string, string> { ["ak"] = "v" });
-        await cache.GetOrCreateAsync(withParams, 0, "u1", new Dictionary<string, string> { ["ak"] = "v" });
+        await cache.GetOrCreateAsync(withoutParams, 0, 1, new Dictionary<string, string>());
+        await cache.GetOrCreateAsync(withoutParams, 0, 2, new Dictionary<string, string>());
+        await cache.GetOrCreateAsync(withParams, 0, 1, new Dictionary<string, string> { ["ak"] = "v" });
+        await cache.GetOrCreateAsync(withParams, 0, 2, new Dictionary<string, string> { ["ak"] = "v" });
+        await cache.GetOrCreateAsync(withParams, 0, 1, new Dictionary<string, string> { ["ak"] = "v" });
 
-        // 无参数工具全租户共用（建连 1 次），有参数工具按用户（u1 缓存命中，不重复建连）
+        // 无参数工具全租户共用（建连 1 次），有参数工具按 Agent（Agent 1 缓存命中，不重复建连）
         Assert.Equal(3, factory.Calls.Count);
 
-        cache.EvictUser(0, "u1", withParams.Id);
-        await cache.GetOrCreateAsync(withParams, 0, "u1", new Dictionary<string, string> { ["ak"] = "v" });
+        // 连接失败时按 Agent 驱逐：Agent 1 的连接被清，Agent 2 的仍在
+        cache.Evict(withParams, 0, 1);
+        await cache.GetOrCreateAsync(withParams, 0, 1, new Dictionary<string, string> { ["ak"] = "v" });
+        await cache.GetOrCreateAsync(withParams, 0, 2, new Dictionary<string, string> { ["ak"] = "v" });
         Assert.Equal(4, factory.Calls.Count);
+    }
+
+    [Fact]
+    public async Task ToolResolver_PassesAgentConfigurationValues_ToConnectionFactory()
+    {
+        using var scope = _host.CreateScope();
+        var toolRepository = scope.ServiceProvider.GetRequiredService<Cike.Data.Domain.Repositories.IRepository<Tool, long>>();
+        var factory = scope.ServiceProvider.GetRequiredService<FakeMcpConnectionFactory>();
+        factory.Calls.Clear();
+        var tool = Tool.Create("mcp-configured", "已配置", "", ToolType.HttpMcp, 1,
+            [new ToolParameterDefinition { Code = "ak", Name = "key", Required = true }],
+            new HttpMcpToolSetting { Name = "m", Endpoint = "http://localhost/mcp" });
+        await toolRepository.InsertAsync(tool);
+
+        var agent = AgentEntity.Create("a3", null, "指令", new AgentOptions(), [AgentTool.Create(AgentToolType.Tool, tool.Id)]);
+        agent.SyncToolConfigurations([AgentToolConfiguration.Create(tool.Id, new Dictionary<string, string> { ["ak"] = "sk-agent" })]);
+        var request = Request()! with { Agent = agent };
+
+        var resolution = await scope.ServiceProvider.GetRequiredService<ToolResolver>().ResolveAsync(request);
+
+        Assert.Empty(resolution.Notices);
+        var call = Assert.Single(factory.Calls);
+        Assert.Equal("sk-agent", call.Values["ak"]);
     }
 
     [Fact]
@@ -113,13 +138,58 @@ public class ConversationRuntimeTests : IClassFixture<CikeOSTestHost>
             new HttpMcpToolSetting { Name = "m", Endpoint = "http://localhost/mcp" });
         await toolRepository.InsertAsync(tool);
 
-        var request = Request()! with
+        // 没有配置 → 不挂载
+        var unconfigured = Request()! with
         {
             Agent = AgentEntity.Create("a2", null, "指令", new AgentOptions(), [AgentTool.Create(AgentToolType.Tool, tool.Id)]),
         };
-        var resolution = await scope.ServiceProvider.GetRequiredService<ToolResolver>().ResolveAsync(request);
+        var resolution = await scope.ServiceProvider.GetRequiredService<ToolResolver>().ResolveAsync(unconfigured);
         Assert.Empty(resolution.Functions);
         Assert.Contains(resolution.Notices, x => x.Contains("缺参数") && x.Contains("未配置参数"));
+
+        // 有配置但必填值为空串 → 同样不挂载
+        var halfConfigured = AgentEntity.Create("a2b", null, "指令", new AgentOptions(), [AgentTool.Create(AgentToolType.Tool, tool.Id)]);
+        halfConfigured.SyncToolConfigurations([AgentToolConfiguration.Create(tool.Id, new Dictionary<string, string> { ["ak"] = "" })]);
+        resolution = await scope.ServiceProvider.GetRequiredService<ToolResolver>().ResolveAsync(Request()! with { Agent = halfConfigured });
+        Assert.Empty(resolution.Functions);
+        Assert.Contains(resolution.Notices, x => x.Contains("未配置参数"));
+    }
+
+    [Fact]
+    public async Task ToolWarmer_SkipsUnconfiguredTools_AndStillWarmsTheRest()
+    {
+        // 预热与解析同口径：有参数但未配置 / 必填缺值的跳过，不能让它们抛出去中断后面的工具
+        using var scope = _host.CreateScope();
+        var toolRepository = scope.ServiceProvider.GetRequiredService<Cike.Data.Domain.Repositories.IRepository<Tool, long>>();
+        var factory = scope.ServiceProvider.GetRequiredService<FakeMcpConnectionFactory>();
+        factory.Calls.Clear();
+        var missing = Tool.Create("warm-missing", "缺值", "", ToolType.HttpMcp, 1,
+            [new ToolParameterDefinition { Code = "ak", Name = "key", Required = true }],
+            new HttpMcpToolSetting { Name = "m1", Endpoint = "http://localhost/mcp" });
+        var unconfigured = Tool.Create("warm-none", "未配", "", ToolType.HttpMcp, 1,
+            [new ToolParameterDefinition { Code = "ak", Name = "key" }],
+            new HttpMcpToolSetting { Name = "m2", Endpoint = "http://localhost/mcp" });
+        var plain = Tool.Create("warm-plain", "无参", "", ToolType.HttpMcp, 1,
+            [], new HttpMcpToolSetting { Name = "m3", Endpoint = "http://localhost/mcp" });
+        await toolRepository.InsertAsync(missing);
+        await toolRepository.InsertAsync(unconfigured);
+        await toolRepository.InsertAsync(plain);
+
+        var agent = AgentEntity.Create("warm", null, "指令", new AgentOptions(),
+        [
+            AgentTool.Create(AgentToolType.Tool, missing.Id),
+            AgentTool.Create(AgentToolType.Tool, unconfigured.Id),
+            AgentTool.Create(AgentToolType.Tool, plain.Id),
+        ]);
+        agent.SyncToolConfigurations([AgentToolConfiguration.Create(missing.Id, new Dictionary<string, string> { ["ak"] = "" })]);
+        await scope.ServiceProvider.GetRequiredService<Cike.Data.Domain.Repositories.IRepository<AgentEntity, long>>().InsertAsync(agent);
+
+        // 预热是后台 Task.Run，这里直接等一小段时间让它们完成
+        scope.ServiceProvider.GetRequiredService<ToolWarmer>().WarmInBackground(0, agent.Id);
+        await Task.Delay(500);
+
+        // 只有「无参」被建连；缺值的和未配的都跳过，且没有中断整批
+        Assert.Equal([plain.Id], factory.Calls.Select(x => x.ToolId).ToList());
     }
 
     [Fact]

@@ -5,7 +5,6 @@ using Cike.OS.Application.Conversations.Queries;
 using Cike.OS.Application.Contracts.Conversations.Dtos;
 using Cike.OS.Runtime;
 using Mapster;
-using Cike.Security;
 
 namespace Cike.OS.Application.Conversations;
 
@@ -15,7 +14,6 @@ public class ConversationQueryHandler(
     IReadOnlyRepository<ConversationMessage, long> messageRepository,
     IReadOnlyRepository<ConversationFile, long> fileRepository,
     IReadOnlyRepository<AgentEntity, long> agentRepository,
-    ICurrentUser currentUser,
     ConversationCommandHandler commandHandler)
 {
     public const int DefaultPageSize = 20;
@@ -57,7 +55,7 @@ public class ConversationQueryHandler(
         }
 
         // 打开会话即预热该 Agent 的工具连接（后台，不阻塞历史返回）
-        commandHandler.WarmTools(conversation, currentUser.Id);
+        commandHandler.WarmTools(conversation);
 
         List<ConversationMessage> turns;
         using (messageRepository.BeginAsNoTracking())

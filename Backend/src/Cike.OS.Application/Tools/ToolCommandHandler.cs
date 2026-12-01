@@ -12,7 +12,6 @@ namespace Cike.OS.Application.Tools;
 
 public class ToolCommandHandler(
     IRepository<Tool, long> toolRepository,
-    IRepository<UserToolConfiguration, long> userToolConfigurationRepository,
     IReadOnlyRepository<ToolPackage, long> toolPackageRepository,
     IReadOnlyRepository<AgentTool, long> agentToolRepository,
     ISkillPackageStorage skillPackageStorage,
@@ -67,12 +66,6 @@ public class ToolCommandHandler(
         if (agentToolCount > 0)
         {
             throw new UserFriendlyException("该工具已被 Agent 绑定引用，请先解除绑定后再删除。");
-        }
-
-        var configurations = await userToolConfigurationRepository.GetListAsync(x => x.ToolId == tool.Id, cancellationToken: cancellationToken);
-        if (configurations.Count > 0)
-        {
-            await userToolConfigurationRepository.DeleteManyAsync(configurations, cancellationToken: cancellationToken);
         }
 
         await toolRepository.DeleteAsync(tool, cancellationToken: cancellationToken);

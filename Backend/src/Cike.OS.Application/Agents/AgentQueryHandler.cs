@@ -10,8 +10,8 @@ using System.Linq.Expressions;
 namespace Cike.OS.Application.Agents;
 
 /// <summary>
-/// Agent 查询：列表只做投影（不加载聚合），详情连同工具一起加载后交给 Mapster，
-/// 工具选项列表两次投影后在内存里组装成「工具包 → 工具」两层。
+/// Agent 查询：列表只做投影（不加载聚合），详情连同工具与工具配置一起加载后交给 Mapster，
+/// 工具选项列表两次投影后在内存里组装成「工具包 → 工具」两层（工具带参数定义）。
 /// </summary>
 public class AgentQueryHandler(
     IReadOnlyRepository<AgentEntity, long> agentRepository,
@@ -35,14 +35,14 @@ public class AgentQueryHandler(
         query.Result = new PagedResultDto<AgentItemDto>(total, agents.Adapt<List<AgentItemDto>>());
     }
 
-    /// <summary>详情：连同工具只读加载，实体 → DTO 交给 Mapster（基类继承的 Id / 审计字段按名字自动带上），工具按类型、目标排序。</summary>
+    /// <summary>详情：连同两个子集合只读加载，实体 → DTO 交给 Mapster（基类继承的 Id / 审计字段按名字自动带上），工具按类型、目标排序，配置按工具 Id 排序。</summary>
     [LocalEventHandler]
     public async Task GetAsync(GetAgentDetailQuery query, CancellationToken cancellationToken = default)
     {
         using var _ = agentRepository.BeginAsNoTracking();
 
         var agents = await agentRepository.ToListAsync(
-            agentRepository.WithDetails(x => x.Tools).Where(x => x.Id == query.Id), cancellationToken);
+            agentRepository.WithDetails(x => x.Tools, x => x.ToolConfigurations).Where(x => x.Id == query.Id), cancellationToken);
         var agent = agents.FirstOrDefault();
         if (agent == null)
         {
@@ -52,12 +52,14 @@ public class AgentQueryHandler(
 
         var dto = agent.Adapt<AgentDetailDto>();
         dto.Tools = dto.Tools.OrderBy(x => x.Type).ThenBy(x => x.TargetId).ToList();
+        dto.ToolConfigurations = dto.ToolConfigurations.OrderBy(x => x.ToolId).ToList();
         query.Result = dto;
     }
 
     /// <summary>
-    /// 表单第二步的选择列表：工具 / 工具包各一次投影（只取 Id、名称与归属），内存里按「工具包 → 工具」组装，
+    /// 表单第二步的选择列表：工具 / 工具包各一次投影，内存里按「工具包 → 工具」组装，
     /// 只保留有工具的包，各层按名称排序；不限工具包状态。分类只是工具包列表的检索维度，这里不参与。
+    /// 工具带参数定义：勾选带参数的工具时行内直接生成配置字段，不再另发请求。
     /// </summary>
     [LocalEventHandler]
     public async Task GetToolOptionsAsync(GetAgentToolOptionsQuery query, CancellationToken cancellationToken = default)

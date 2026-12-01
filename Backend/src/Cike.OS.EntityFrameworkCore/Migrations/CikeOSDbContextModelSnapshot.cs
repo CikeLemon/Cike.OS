@@ -148,6 +148,64 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
                     b.ToTable("AgentTools");
                 });
 
+            modelBuilder.Entity("Cike.OS.Domain.Entities.AgentToolConfiguration", b =>
+                {
+                    b.Property<long>("Id")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("AgentId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("CreatedAt")
+                        .HasComment("CreatedAt");
+
+                    b.Property<long>("CreatedBy")
+                        .HasColumnType("bigint")
+                        .HasColumnName("CreatedBy")
+                        .HasComment("CreatedBy");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("IsDeleted");
+
+                    b.Property<long>("TenantId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("TenantId");
+
+                    b.Property<long>("ToolId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<long>("UpdatedBy")
+                        .HasColumnType("bigint")
+                        .HasColumnName("UpdatedBy")
+                        .HasComment("UpdatedBy");
+
+                    b.Property<string>("Values")
+                        .IsRequired()
+                        .HasColumnType("json");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AgentId");
+
+                    b.HasIndex("CreatedBy");
+
+                    b.HasIndex("IsDeleted");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("UpdatedBy");
+
+                    b.HasIndex("AgentId", "ToolId");
+
+                    b.ToTable("AgentToolConfigurations");
+                });
+
             modelBuilder.Entity("Cike.OS.Domain.Entities.Conversation", b =>
                 {
                     b.Property<long>("Id")
@@ -915,79 +973,19 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
                     b.ToTable("ToolPackageCategories");
                 });
 
-            modelBuilder.Entity("Cike.OS.Domain.Entities.UserToolConfiguration", b =>
-                {
-                    b.Property<long>("Id")
-                        .HasColumnType("bigint");
-
-                    b.Property<string>("ConcurrencyStamp")
-                        .IsConcurrencyToken()
-                        .IsRequired()
-                        .HasMaxLength(40)
-                        .HasColumnType("varchar(40)")
-                        .HasColumnName("ConcurrencyStamp");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("datetime(6)")
-                        .HasColumnName("CreatedAt")
-                        .HasComment("CreatedAt");
-
-                    b.Property<long>("CreatedBy")
-                        .HasColumnType("bigint")
-                        .HasColumnName("CreatedBy")
-                        .HasComment("CreatedBy");
-
-                    b.Property<bool>("IsDeleted")
-                        .HasColumnType("tinyint(1)")
-                        .HasColumnName("IsDeleted");
-
-                    b.Property<long>("TenantId")
-                        .HasColumnType("bigint")
-                        .HasColumnName("TenantId");
-
-                    b.Property<long>("ToolId")
-                        .HasColumnType("bigint");
-
-                    b.Property<DateTime>("UpdatedAt")
-                        .HasColumnType("datetime(6)");
-
-                    b.Property<long>("UpdatedBy")
-                        .HasColumnType("bigint")
-                        .HasColumnName("UpdatedBy")
-                        .HasComment("UpdatedBy");
-
-                    b.Property<string>("UserId")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("varchar(64)");
-
-                    b.Property<string>("Values")
-                        .IsRequired()
-                        .HasColumnType("json");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("CreatedBy");
-
-                    b.HasIndex("IsDeleted");
-
-                    b.HasIndex("TenantId");
-
-                    b.HasIndex("ToolId");
-
-                    b.HasIndex("UpdatedBy");
-
-                    b.HasIndex("UserId");
-
-                    b.HasIndex("TenantId", "UserId", "ToolId");
-
-                    b.ToTable("UserToolConfigurations");
-                });
-
             modelBuilder.Entity("Cike.OS.Domain.Entities.AgentTool", b =>
                 {
                     b.HasOne("Cike.OS.Domain.Entities.AgentEntity", null)
                         .WithMany("Tools")
+                        .HasForeignKey("AgentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Cike.OS.Domain.Entities.AgentToolConfiguration", b =>
+                {
+                    b.HasOne("Cike.OS.Domain.Entities.AgentEntity", null)
+                        .WithMany("ToolConfigurations")
                         .HasForeignKey("AgentId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
@@ -1013,6 +1011,8 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
 
             modelBuilder.Entity("Cike.OS.Domain.Entities.AgentEntity", b =>
                 {
+                    b.Navigation("ToolConfigurations");
+
                     b.Navigation("Tools");
                 });
 

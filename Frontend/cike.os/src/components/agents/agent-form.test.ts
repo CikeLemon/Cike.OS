@@ -5,10 +5,11 @@ import {
   AGENT_FORM_STEP,
   agentFormFromDto,
   agentFormToBody,
+  effectiveToolIds,
   emptyAgentForm,
   fromSliderValue,
   inputToNumber,
-  pendingParameterToolIds,
+  missingRequiredTools,
   selectWholePackage,
   toggleTool,
   toSliderValue,
@@ -32,14 +33,14 @@ const options: AgentToolPackageOptionItemDto[] = [
     toolPackageId: '100',
     name: '天气插件',
     tools: [
-      { toolId: '1001', name: '天气查询', type: 2, parameterCount: 1 },
-      { toolId: '1002', name: '空气质量', type: 2, parameterCount: 0 },
+      { toolId: '1001', name: '天气查询', type: 2, parameterCount: 1, parameters: [{ code: 'ak', name: 'Access key', required: true, sensitive: true }] },
+      { toolId: '1002', name: '空气质量', type: 2, parameterCount: 0, parameters: [] },
     ],
   },
   {
     toolPackageId: '101',
     name: '搜索套件',
-    tools: [{ toolId: '1011', name: '网页搜索', type: 2, parameterCount: 2 }],
+    tools: [{ toolId: '1011', name: '网页搜索', type: 2, parameterCount: 2, parameters: [{ code: 'k', name: 'k' }, { code: 'opt', name: 'opt' }] }],
   },
 ]
 
@@ -79,6 +80,7 @@ describe('agent-form', () => {
         { type: AGENT_TOOL_TYPE.ToolPackage, targetId: '101' },
         { type: AGENT_TOOL_TYPE.Tool, targetId: '1002' },
       ],
+      toolConfigurations: [],
     })
   })
 
@@ -134,6 +136,7 @@ describe('agent-form', () => {
         { type: 2, targetId: '1002' },
         { type: 1, targetId: '100' },
       ],
+      toolConfigurations: [{ toolId: '1001', values: { ak: 'sk-1' } }],
     }
 
     expect(agentFormFromDto(dto)).toMatchObject({
@@ -151,14 +154,16 @@ describe('agent-form', () => {
       stopSequences: ['A'],
       wholePackages: ['100'],
       toolIds: ['1002'],
+      toolConfigurations: { '1001': { ak: 'sk-1' } },
     })
 
-    // 再提交回去：与详情的工具条目一致（按类型、目标排序）
-    const again = agentFormToBody(agentFormFromDto(dto))
+    // 再提交回去：与详情的工具条目一致（按类型、目标排序）；配置只留生效工具的
+    const again = agentFormToBody(agentFormFromDto(dto), options)
     expect(again.tools).toEqual([
       { type: 1, targetId: '100' },
       { type: 2, targetId: '1002' },
     ])
+    expect(again.toolConfigurations).toEqual([{ toolId: '1001', values: { ak: 'sk-1' } }])
     expect(again.options?.toolMode).toEqual({ $type: 'auto' })
   })
 
@@ -196,11 +201,42 @@ describe('agent-form', () => {
     expect(toolSelectionFromRows(rows)).toEqual({ wholePackages: ['100', '101'], toolIds: ['1002', '1011'] })
   })
 
-  it('新建后要跳去填参数的工具：单选行本身 + 整包行展开成包内全部工具，只留带参数的', () => {
-    expect(pendingParameterToolIds(toolSelectionToRows({ wholePackages: ['100'], toolIds: ['1002'] }), options)).toEqual(['1001'])
-    expect(pendingParameterToolIds(toolSelectionToRows({ wholePackages: [], toolIds: ['1011'] }), options)).toEqual(['1011'])
-    expect(pendingParameterToolIds(toolSelectionToRows({ wholePackages: [], toolIds: ['1002'] }), options)).toEqual([])
-    expect(pendingParameterToolIds([], options)).toEqual([])
+  it('生效工具集：单选行本身 + 整包行展开成包内全部工具', () => {
+    expect(effectiveToolIds(toolSelectionToRows({ wholePackages: ['100'], toolIds: ['1002'] }), options)).toEqual(['1001', '1002'])
+    expect(effectiveToolIds(toolSelectionToRows({ wholePackages: [], toolIds: ['1011'] }), options)).toEqual(['1011'])
+    expect(effectiveToolIds([], options)).toEqual([])
+  })
+
+  it('请求体里的工具配置：只留仍生效工具的条目且值字典非空；取消勾选的残留值不输出', () => {
+    const form = validForm()
+    form.wholePackages = ['100']
+    form.toolIds = []
+    // 1011 已被取消勾选（残留值）、9999 不在选项里（残留值）、1001 整包包内生效且生效顺序在 1002 前
+    form.toolConfigurations = { '1001': { ak: 'sk-1' }, '1002': {}, '1011': { k: 'v' }, '9999': { z: 'w' } }
+    expect(agentFormToBody(form, options).toolConfigurations).toEqual([{ toolId: '1001', values: { ak: 'sk-1' } }])
+
+    // 没有任何配置 → 空数组（显式清空 Agent 的配置）
+    expect(agentFormToBody(validForm(), options).toolConfigurations).toEqual([])
+  })
+
+  it('缺必填的工具：生效工具里有必填参数但值为空 / 空白；非必填缺值不算', () => {
+    const form = validForm()
+    form.wholePackages = ['100']
+    form.toolIds = ['1011']
+    form.toolConfigurations = { '1001': { ak: '' } }
+    expect(missingRequiredTools(form, options)).toEqual(['1001'])
+
+    form.toolConfigurations['1001'].ak = '  '
+    expect(missingRequiredTools(form, options)).toEqual(['1001'])
+
+    form.toolConfigurations['1001'].ak = 'sk'
+    // 1011 的两个参数都不是必填：不填也不算缺
+    expect(missingRequiredTools(form, options)).toEqual([])
+
+    // 已取消勾选的工具即使缺必填也不算（不在生效集内）
+    form.wholePackages = []
+    form.toolConfigurations = { '1001': { ak: '' }, '1011': { k: '' } }
+    expect(missingRequiredTools(form, options)).toEqual([])
   })
 
   it('校验：名称 / 指令必填，长度上限，数值范围，停止词，JSON Schema', () => {

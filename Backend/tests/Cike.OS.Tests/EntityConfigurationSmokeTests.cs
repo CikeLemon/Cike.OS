@@ -36,13 +36,15 @@ public class EntityConfigurationSmokeTests : IClassFixture<CikeOSTestHost>
     }
 
     [Fact]
-    public async Task Agent_AsAggregateRoot_GetsIdTenant_AndSoftDeletesTools()
+    public async Task Agent_AsAggregateRoot_GetsIdTenant_AndSoftDeletesToolsAndConfigurations()
     {
-        // Agent 是聚合根，Agent 工具是它聚合内的子实体：随 Agent 保存时各自拿到 Id、写入租户与外键；加载用通用仓储的一级预加载
+        // Agent 是聚合根，Agent 工具与工具配置是它聚合内的子实体：随 Agent 保存时各自拿到 Id、写入租户与外键；加载用通用仓储的一级预加载
         const long tenantId = 7;
         long agentId;
         long removedToolId;
         long keptToolId;
+        long removedConfigurationId;
+        long keptConfigurationId;
 
         using (var scope = _host.CreateScope())
         {
@@ -66,22 +68,39 @@ public class EntityConfigurationSmokeTests : IClassFixture<CikeOSTestHost>
                     AgentTool.Create(AgentToolType.ToolPackage, 11),
                     AgentTool.Create(AgentToolType.Tool, 22),
                 ]);
+            agent.SyncToolConfigurations(
+            [
+                AgentToolConfiguration.Create(22, new Dictionary<string, string> { ["ak"] = "v\"alue;=1", ["中文"] = "值" }),
+                AgentToolConfiguration.Create(33, new Dictionary<string, string> { ["x"] = "y" }),
+            ]);
             dbContext.Add(agent);
             await dbContext.SaveChangesAsync();
 
-            // 同一条绑定只能出现一次是聚合内不变量
+            // 同一条绑定 / 同一个工具的配置只能出现一次是聚合内不变量
             Assert.Throws<UserFriendlyException>(() => agent.SyncTools(
             [
                 AgentTool.Create(AgentToolType.Tool, 22),
                 AgentTool.Create(AgentToolType.Tool, 22),
             ]));
+            Assert.Throws<UserFriendlyException>(() => agent.SyncToolConfigurations(
+            [
+                AgentToolConfiguration.Create(22, []),
+                AgentToolConfiguration.Create(22, []),
+            ]));
             // 聚合根与它的子实体随保存各自拿到雪花 Id、写入租户与外键
             agentId = agent.Id;
             removedToolId = agent.Tools[0].Id;
             keptToolId = agent.Tools[1].Id;
+            removedConfigurationId = agent.ToolConfigurations[0].Id;
+            keptConfigurationId = agent.ToolConfigurations[1].Id;
             Assert.True(agentId > 0);
             Assert.Equal(tenantId, agent.TenantId);
             Assert.All(agent.Tools, x =>
+            {
+                Assert.True(x.Id > 0);
+                Assert.Equal((tenantId, agentId), (x.TenantId, x.AgentId));
+            });
+            Assert.All(agent.ToolConfigurations, x =>
             {
                 Assert.True(x.Id > 0);
                 Assert.Equal((tenantId, agentId), (x.TenantId, x.AgentId));
@@ -92,22 +111,27 @@ public class EntityConfigurationSmokeTests : IClassFixture<CikeOSTestHost>
         {
             using var _ = scope.ServiceProvider.GetRequiredService<ICurrentTenant>().Change(tenantId);
 
-            // 通用仓储的一级预加载：Agent 连同它的工具一次查全；模型选项从 json 列读回
+            // 通用仓储的一级预加载：Agent 连同它的工具与配置一次查全；json 列读回
             var repository = scope.ServiceProvider.GetRequiredService<IRepository<AgentEntity, long>>();
             var loaded = Assert.Single(await repository.ToListAsync(
-                repository.WithDetails(x => x.Tools).Where(x => x.Id == agentId)));
+                repository.WithDetails(x => x.Tools, x => x.ToolConfigurations).Where(x => x.Id == agentId)));
             Assert.Equal(2, loaded.Tools.Count);
             Assert.All(loaded.Tools, x => Assert.Equal((tenantId, agentId), (x.TenantId, x.AgentId)));
             Assert.Equal(0.7f, loaded.Options.Temperature);
             Assert.Equal("END", Assert.Single(loaded.Options.StopSequences!));
             Assert.IsType<AutoChatToolMode>(loaded.Options.ToolMode);
             Assert.Equal(ReasoningEffort.High, loaded.Options.Reasoning!.Effort);
+            // 值字典（含特殊字符与中文）从 json 列 round-trip
+            var configuration = Assert.Single(loaded.ToolConfigurations, x => x.ToolId == 22);
+            Assert.Equal("v\"alue;=1", configuration.Values["ak"]);
+            Assert.Equal("值", configuration.Values["中文"]);
 
-            // 同步工具只留一条：被移除的条目在保存时转软删
+            // 同步只留一条工具与一条配置：被移除的条目在保存时转软删
             loaded.SyncTools([AgentTool.Create(AgentToolType.Tool, 22)]);
+            loaded.SyncToolConfigurations([AgentToolConfiguration.Create(22, new Dictionary<string, string> { ["ak"] = "new" })]);
             await repository.UpdateAsync(loaded);
 
-            // 删 Agent：它和仍在名下的工具一并软删
+            // 删 Agent：它和仍在名下的工具 / 配置一并软删
             await repository.DeleteAsync(loaded);
         }
 
@@ -124,6 +148,14 @@ public class EntityConfigurationSmokeTests : IClassFixture<CikeOSTestHost>
             Assert.All(tools, x => Assert.True(x.IsDeleted));
             Assert.Contains(tools, x => x.Id == removedToolId);
             Assert.Contains(tools, x => x.Id == keptToolId);
+
+            var configurations = await dbContext.AgentToolConfigurations.IgnoreQueryFilters()
+                .Where(x => x.AgentId == agentId)
+                .ToListAsync();
+            Assert.Equal(2, configurations.Count);
+            Assert.All(configurations, x => Assert.True(x.IsDeleted));
+            Assert.Contains(configurations, x => x.Id == removedConfigurationId);
+            Assert.Contains(configurations, x => x.Id == keptConfigurationId);
         }
     }
 
