@@ -1,10 +1,8 @@
-using Cike.Core.Extensions;
 using Cike.Core.Modularity;
 using Cike.EventBus.Local;
 using Cike.FluentValidation;
 using Cike.OS.Application;
 using Cike.OS.EntityFrameworkCore;
-using Cike.OS.Runtime;
 using Cike.OS.Vector;
 using Cike.Security;
 using Microsoft.Extensions.DependencyInjection;
@@ -32,12 +30,6 @@ public class CikeOSTestsModule : CikeModule
         context.Services.Replace(ServiceDescriptor.Singleton<ICurrentUser>(sp => sp.GetRequiredService<FakeCurrentUser>()));
 
         context.Services.AddSingleton<IVectorStore, InMemoryVectorStore>();
-        context.Services.AddSingleton<FakeChatClientFactory>();
-        context.Services.Replace(ServiceDescriptor.Singleton<IChatClientFactory>(sp => sp.GetRequiredService<FakeChatClientFactory>()));
-        context.Services.AddSingleton<FakeEmbeddingGeneratorFactory>();
-        context.Services.Replace(ServiceDescriptor.Singleton<IEmbeddingGeneratorFactory>(sp => sp.GetRequiredService<FakeEmbeddingGeneratorFactory>()));
-        context.Services.AddSingleton<FakeMcpConnectionFactory>();
-        context.Services.Replace(ServiceDescriptor.Singleton<IMcpConnectionFactory>(sp => sp.GetRequiredService<FakeMcpConnectionFactory>()));
         return base.ConfigureServicesAsync(context);
     }
 }

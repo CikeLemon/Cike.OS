@@ -1,9 +1,10 @@
+using Cike.Core.DependencyInjection;
 using System.Collections.Concurrent;
 
 namespace Cike.OS.Vector;
 
 /// <summary>进程内余弦实现：测试与无 Milvus 的开发环境用，不跨进程。</summary>
-public sealed class InMemoryVectorStore : IVectorStore
+public sealed class InMemoryVectorStore : IVectorStore, IScopedDependency
 {
     private sealed class Collection(int dimension)
     {

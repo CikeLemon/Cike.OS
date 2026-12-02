@@ -5,7 +5,6 @@ using Cike.MultiTenancy;
 using Cike.OS.Application.Contracts;
 using Cike.OS.Application.SkillPackages;
 using Cike.OS.Domain;
-using Cike.OS.Runtime;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Cike.OS.Application;
@@ -17,8 +16,7 @@ namespace Cike.OS.Application;
     typeof(CikeMultiTenancyModule),
 
     typeof(CikeOSApplicationContractsModule),
-    typeof(CikeOSDomainModule),
-    typeof(CikeOSRuntimeModule)
+    typeof(CikeOSDomainModule)
 )]
 public class CikeOSApplicationModule : CikeModule
 {
