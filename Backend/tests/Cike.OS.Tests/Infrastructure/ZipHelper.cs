@@ -22,10 +22,13 @@ public static class ZipHelper
         return stream.ToArray();
     }
 
+    /// <summary>合法的 SKILL.md：前置元数据 name / description + 正文。</summary>
+    public static string SkillMd(string name, string body) => $"---\nname: {name}\ndescription: 用于测试的技能\n---\n{body}";
+
     public static byte[] CreateSkillPackage(string skillName = "demo")
     {
         return Create(
-            ("SKILL.md", $"---\nname: {skillName}\n---\n# {skillName}\n"),
+            ("SKILL.md", SkillMd(skillName, $"# {skillName}\n")),
             ("scripts/run.py", "print('hello')\n"));
     }
 

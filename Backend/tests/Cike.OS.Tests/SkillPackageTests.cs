@@ -51,7 +51,7 @@ public class SkillPackageTests : IClassFixture<CikeOSTestHost>
     public async Task Upload_ZippedSkillDirectory_StripsWrapper_AndPutsSkillMdAtDirectoryRoot()
     {
         var command = Upload(ZipHelper.Create(
-            ("my-skill/SKILL.md", "# wrapped"),
+            ("my-skill/SKILL.md", ZipHelper.SkillMd("wrapped", "# wrapped")),
             ("my-skill/scripts/run.py", "print('hello')")));
         await _host.PublishAsync(command);
 
@@ -105,11 +105,70 @@ public class SkillPackageTests : IClassFixture<CikeOSTestHost>
     }
 
     [Fact]
+    public async Task Upload_SkillMdWithoutFrontmatter_Throws_AndLeavesNoDirectory()
+    {
+        var before = CountDirectories();
+
+        var command = Upload(ZipHelper.Create(("SKILL.md", "# no frontmatter")));
+        var exception = await Assert.ThrowsAsync<UserFriendlyException>(() => _host.PublishAsync(command));
+
+        Assert.Contains("前置元数据", exception.Message);
+        Assert.Equal(before, CountDirectories());
+    }
+
+    [Fact]
+    public async Task Upload_SkillMdMissingDescription_Throws()
+    {
+        var command = Upload(ZipHelper.Create(("SKILL.md", "---\nname: demo\n---\n# demo")));
+        var exception = await Assert.ThrowsAsync<UserFriendlyException>(() => _host.PublishAsync(command));
+
+        Assert.Contains("description", exception.Message);
+    }
+
+    [Theory]
+    [InlineData("Demo")]
+    [InlineData("demo_skill")]
+    [InlineData("-demo")]
+    [InlineData("demo-")]
+    [InlineData("de--mo")]
+    [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
+    public async Task Upload_SkillMdInvalidName_Throws(string name)
+    {
+        var command = Upload(ZipHelper.Create(("SKILL.md", ZipHelper.SkillMd(name, "# demo"))));
+        var exception = await Assert.ThrowsAsync<UserFriendlyException>(() => _host.PublishAsync(command));
+
+        Assert.Contains("name", exception.Message);
+    }
+
+    [Fact]
+    public async Task Upload_SkillMdWithMultilineDescriptionAndExtraFields_Succeeds()
+    {
+        var skillMd = """
+            ---
+            name: expense-report
+            description: >
+              File and validate employee expense reports
+              according to company policy.
+            license: Apache-2.0
+            metadata:
+              author: contoso-finance
+              version: "2.1"
+            ---
+            # Expense report
+            """;
+        var command = Upload(ZipHelper.Create(("SKILL.md", skillMd)));
+        await _host.PublishAsync(command);
+
+        Assert.Equal("skills/0/pkg/search", command.Directory);
+        Assert.True(File.Exists(Path.Combine(PhysicalOf(command.Directory!), "SKILL.md")));
+    }
+
+    [Fact]
     public async Task Upload_ZipSlipEntry_Throws_AndWritesNothingOutside()
     {
         var before = CountDirectories();
         var bytes = ZipHelper.Create(
-            ("SKILL.md", "# skill"),
+            ("SKILL.md", ZipHelper.SkillMd("skill", "# skill")),
             ("../evil.txt", "pwned"));
 
         var command = Upload(bytes);
@@ -122,7 +181,7 @@ public class SkillPackageTests : IClassFixture<CikeOSTestHost>
     [Fact]
     public async Task Upload_OversizedZip_Throws()
     {
-        var big = ZipHelper.Create(("SKILL.md", ZipHelper.RandomText(4096)));
+        var big = ZipHelper.Create(("SKILL.md", ZipHelper.SkillMd("big", ZipHelper.RandomText(4096))));
         Assert.True(big.Length > 1024);
 
         var command = Upload(big);

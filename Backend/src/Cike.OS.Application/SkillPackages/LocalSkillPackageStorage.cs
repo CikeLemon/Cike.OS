@@ -3,6 +3,7 @@ using Cike.Core.Exceptions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using System.IO.Compression;
+using System.Text;
 
 namespace Cike.OS.Application.SkillPackages;
 
@@ -10,6 +11,7 @@ namespace Cike.OS.Application.SkillPackages;
 /// 本地磁盘技能包存储：zip 解压到 <c>{RootPath}/{tenantId}/{toolPackageCode}/{toolCode}</c>，
 /// 目录第一层就是 SKILL.md（整个 skill 目录打包上传的会剥掉外层目录）。
 /// 先解压到临时目录再整体移动，任一校验失败不留残留；同编码重传覆盖原目录。
+/// 解压前校验 SKILL.md 的前置元数据（name / description 必填且格式合法，Agent Skills 开放规范），不合法的包不落盘。
 /// </summary>
 public class LocalSkillPackageStorage : ISkillPackageStorage, ITransientDependency
 {
@@ -44,6 +46,7 @@ public class LocalSkillPackageStorage : ISkillPackageStorage, ITransientDependen
             using var archive = OpenArchive(zipContent);
             ValidateExpandedSize(archive);
             var contentPrefix = ResolveContentPrefix(archive);
+            SkillMdFrontmatter.Parse(ReadEntry(archive, contentPrefix + _options.EntryFileName));
 
             Directory.CreateDirectory(tempDirectory);
             await ExtractAsync(archive, contentPrefix, tempDirectory, cancellationToken);
@@ -142,6 +145,13 @@ public class LocalSkillPackageStorage : ISkillPackageStorage, ITransientDependen
 
         return fullName.Count(c => c == '/') == 1
             && fullName.EndsWith("/" + _options.EntryFileName, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string ReadEntry(ZipArchive archive, string entryName)
+    {
+        var entry = archive.Entries.First(x => x.FullName.Equals(entryName, StringComparison.OrdinalIgnoreCase));
+        using var reader = new StreamReader(entry.Open(), Encoding.UTF8);
+        return reader.ReadToEnd();
     }
 
     private static async Task ExtractAsync(ZipArchive archive, string contentPrefix, string destination, CancellationToken cancellationToken)
