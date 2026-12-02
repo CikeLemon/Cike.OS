@@ -3,7 +3,6 @@ using Cike.EventBus.Local;
 using Cike.FluentValidation;
 using Cike.OS.Application;
 using Cike.OS.EntityFrameworkCore;
-using Cike.OS.Vector;
 using Cike.Security;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -29,7 +28,6 @@ public class CikeOSTestsModule : CikeModule
         context.Services.AddSingleton<FakeCurrentUser>();
         context.Services.Replace(ServiceDescriptor.Singleton<ICurrentUser>(sp => sp.GetRequiredService<FakeCurrentUser>()));
 
-        context.Services.AddSingleton<IVectorStore, InMemoryVectorStore>();
         return base.ConfigureServicesAsync(context);
     }
 }

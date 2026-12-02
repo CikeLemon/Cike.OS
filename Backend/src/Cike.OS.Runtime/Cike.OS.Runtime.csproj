@@ -23,7 +23,8 @@
   <ItemGroup>
     <ProjectReference Include="..\Cike.OS.Caching\Cike.OS.Caching.csproj" />
     <ProjectReference Include="..\Cike.OS.Domain\Cike.OS.Domain.csproj" />
-    <ProjectReference Include="..\Cike.OS.Vector\Cike.OS.Vector.csproj" />
+    <ProjectReference Include="..\Cike.OS.Memory\Cike.OS.Memory.csproj" />
+    <ProjectReference Include="..\Cike.OS.Vector.Milvus\Cike.OS.Vector.Milvus.csproj" />
   </ItemGroup>
 
 </Project>

@@ -10,4 +10,8 @@
     <PackageReference Include="Cike.Core" Version="$(CikeVersion)" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Folder Include="Internals\" />
+  </ItemGroup>
+
 </Project>

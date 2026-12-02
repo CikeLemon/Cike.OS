@@ -8,14 +8,11 @@ using Cike.OS.Application;
 using Cike.OS.Application.SkillPackages;
 using Cike.OS.EntityFrameworkCore;
 using Cike.OS.Service.Open.Swagger;
-using Cike.OS.Vector;
-using Cike.OS.Vector.Milvus;
 using Cike.Security;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.OpenApi;
-using Milvus.Client;
 using System.Reflection;
 using System.Text.Json.Serialization;
 
@@ -84,19 +81,6 @@ public class CikeOSServiceOpenModule : CikeModule
             + 1024 * 1024;
         context.Services.Configure<KestrelServerOptions>(options => options.Limits.MaxRequestBodySize = maxUploadBytes);
         context.Services.Configure<FormOptions>(options => options.MultipartBodyLengthLimit = maxUploadBytes);
-
-        // 向量库：配置了 Milvus 端点就走 Milvus，否则用进程内实现（开发 / 测试）
-        var milvusEndpoint = configuration[$"{MilvusOptions.SectionName}:{nameof(MilvusOptions.Endpoint)}"];
-        if (!string.IsNullOrWhiteSpace(milvusEndpoint))
-        {
-            var database = configuration[$"{MilvusOptions.SectionName}:{nameof(MilvusOptions.Database)}"] ?? "default";
-            context.Services.AddSingleton(_ => new MilvusClient(new Uri(milvusEndpoint), database, null, default, null));
-            context.Services.AddSingleton<IVectorStore>(sp => new MilvusVectorStore(sp.GetRequiredService<MilvusClient>()));
-        }
-        else
-        {
-            context.Services.AddSingleton<IVectorStore, InMemoryVectorStore>();
-        }
     }
 
     public override async Task InitializeAsync(ApplicationInitializationContext context)
