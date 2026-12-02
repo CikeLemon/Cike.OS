@@ -2,7 +2,7 @@ namespace Cike.OS.Runtime.Tools.Internals;
 
 public sealed class McpToolConnectionFactory : IMcpConnectionFactory, ISingletonDependency
 {
-    public async Task<McpConnection> CreateAsync(ToolSetting toolSetting, IReadOnlyDictionary<string, string> values, CancellationToken cancellationToken = default)
+    public async Task<McpConnection> CreateAsync(ToolSetting toolSetting, IReadOnlyDictionary<string, string>? values, CancellationToken cancellationToken = default)
     {
         IClientTransport transport;
         switch (toolSetting)
@@ -10,7 +10,7 @@ public sealed class McpToolConnectionFactory : IMcpConnectionFactory, ISingleton
             case HttpMcpToolSetting http:
                 {
                     var headers = (http.AdditionalHeaders ?? new Dictionary<string, ToolValue>())
-                        .ToDictionary(x => x.Key, x => x.Value.Type == ToolValueType.Literal ? x.Value.Value : values.GetValueOrDefault(x.Value.Value, string.Empty));
+                        .ToDictionary(x => x.Key, x => x.Value.Type == ToolValueType.Literal ? x.Value.Value : values?.GetValueOrDefault(x.Value.Value, string.Empty) ?? "");
                     transport = new HttpClientTransport(new HttpClientTransportOptions
                     {
                         Endpoint = new Uri(http.Endpoint),
@@ -26,7 +26,7 @@ public sealed class McpToolConnectionFactory : IMcpConnectionFactory, ISingleton
             case StdioMcpToolSetting stdio:
                 {
                     var environment = (stdio.EnvironmentVariables ?? new Dictionary<string, ToolValue>())
-                        .ToDictionary(x => x.Key, x => (string?)(x.Value.Type == ToolValueType.Literal ? x.Value.Value : values.GetValueOrDefault(x.Value.Value, string.Empty)));
+                        .ToDictionary(x => x.Key, x => (string?)(x.Value.Type == ToolValueType.Literal ? x.Value.Value : values?.GetValueOrDefault(x.Value.Value, string.Empty)));
                     transport = new StdioClientTransport(new StdioClientTransportOptions
                     {
                         Command = stdio.Command,

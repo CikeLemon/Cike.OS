@@ -16,4 +16,6 @@ public class AgentCacheModel : AuditedEntityDto<long>, IMultiTenant
     public AgentOptions Options { get; private set; } = new();
 
     public List<AgentToolCacheModel> Tools { get; private set; } = [];
+
+    public List<AgentToolConfigurationCacheModel> ToolConfigurations { get; private set; } = [];
 }
