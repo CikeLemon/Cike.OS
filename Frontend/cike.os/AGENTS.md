@@ -21,7 +21,7 @@ pnpm dev              # 开发服务器（Vite，默认 http://localhost:5173）
 pnpm build            # 类型检查 + 生产构建（vue-tsc -b && vite build）
 pnpm preview          # 预览构建产物
 pnpm exec vue-tsc -b  # 只跑类型检查（不构建）
-pnpm test              # vitest：只跑抽出的纯函数接缝（nav-items 推导、工具 / 模型提供方 / 标签 / Agent 表单校验与请求体（含工具配置的生效过滤与缺必填判定）、模型条目的加入 / 替换 / 移除、过滤 / 格式化、会话的 SSE 帧解析 / 事件归并 / 历史渲染模型 / 发送体）
+pnpm test              # vitest：只跑抽出的纯函数接缝（nav-items 推导、工具 / 模型提供方 / 标签 / Agent 表单校验与请求体（含工具配置的生效过滤与缺必填判定）、模型条目的加入 / 替换 / 移除、过滤 / 格式化）
 
 pnpm gen:api           # 从后端 swagger 重新生成 API 层（配置见 openapi-ts.config.ts；来源按 .env.[mode] 解析，见下）
 # 按环境生成：OPENAPI_MODE=production pnpm gen:api（从生产 swagger 生成）或 OPENAPI_INPUT=https://.../swagger/v1/swagger.json pnpm gen:api
@@ -41,13 +41,11 @@ src/
 │                       #   client.gen.ts（`client` 实例，从 '@/api/client.gen' 导入）
 ├─ components/          # 业务组件（自己写）
 │  ├─ shared/           # 跨模块复用的业务包装（DeleteConfirmDialog、TablePagination）
-│  ├─ tool-packages/ tool-package-categories/ tools/ tags/ model-providers/ agents/ conversations/   # 按模块分目录；*.test.ts 旁边放纯函数测试（tags/ 下有跨模块复用的 TagMultiSelect）
+│  ├─ tool-packages/ tool-package-categories/ tools/ tags/ model-providers/ agents/   # 按模块分目录；*.test.ts 旁边放纯函数测试（tags/ 下有跨模块复用的 TagMultiSelect）
 │  └─ ui/               # shadcn-vue 生成物——勿手改，见专节
 ├─ lib/
 │  ├─ errors.ts         # getErrorMessage(result)：从生成 client 的失败结果提取中文文案（字串 / ProblemDetails.errors / 404 / 5xx）
 │  ├─ tool-status.ts tool-type.ts model-provider-protocol.ts agent-options.ts format.ts filter.ts   # 与后端枚举对齐的 const 对象 + 纯函数（agent-options 含可空下拉的「不设置」哨兵 SELECT_UNSET）
-│  ├─ conversation.ts conversation.test.ts   # 会话纯函数：SSE 帧解析（parseSseStream）、事件归并（applyRunEvent）、历史接口 → 渲染模型（toHistoryTurnView）、发送体（buildSendBody）、轮次状态文案
-│  ├─ conversation-stream.ts   # 三条 SSE 端点的手写 fetch 客户端——gen:api 不覆盖流式，这是「禁止手写请求」的唯一例外；基地址 / 请求头取自生成 client 的配置，不硬编码
 │  └─ utils.ts          # cn()：clsx + tailwind-merge 合并类名
 ├─ assets/              # 图片等静态资源
 └─ composables/         # 组合式函数（约定目录，按需惰性创建）
@@ -71,7 +69,6 @@ if (error) toast.error(getErrorMessage(error))
 - **后端契约变更后跑 `pnpm gen:api` 重新生成，不手改 `src/api/` 生成物。生成类型的命名与后端一一对应：`XxxDetailDto` 详情、`XxxItemDto` 列表行、`Xxx<功能>ItemDto` 选项 / 候选、`CreateXxxDto` / `UpdateXxxDto` / `SaveXxxDto` 输入；看到类型名就知道它该用在哪里。
 - **编辑一律调详情接口，禁止拿列表行回填表单**（2026-11-28 用户点名「代码就烂透了」）：列表行（`XxxItemDto`）只有列表显示的字段，点「编辑」要按 Id 调详情接口（`getXxxById`），成功后才打开表单、失败 toast 不打开，请求期间编辑按钮禁用防重入；先例 `TagsPage.openEdit`、`ToolPackagesPage.openEdit`、`ToolPackageDetailPage.openEditTool`、`AgentsPage.openEdit`。
 - 函数名由后端路由拼接而来（后端 swagger 无 operationId），如 `putApiV1PermissionsById`。
-- **流式接口不走生成层**：`@hey-api/openapi-ts` 不覆盖 `text/event-stream`，SSE 端点（会话的创建 / 发送 / 重新生成）统一走 `lib/conversation-stream.ts` 的手写 `fetch`，URL 路径只写在那一处；这是「禁止手写请求」的唯一例外，其它端点不得援引它。
 - 后端 API 地址一律来自 `.env.[mode]`，**禁止在代码或配置里硬编码**；只有 `development` / `production` 两套环境，没有测试环境：
   - `VITE_API_BASE_URL`：浏览器直连的基地址（`main.ts` 里 `client.setConfig`）；开发态留空 = 同源，由 Vite 代理 `/api`
   - `VITE_API_PROXY_TARGET`：仅开发态，Vite 代理目标（`vite.config.ts` 用 `loadEnv` 读取）；也是 `gen:api` 默认的 swagger 来源
@@ -94,12 +91,6 @@ if (error) toast.error(getErrorMessage(error))
   - 避免 `any` 和无谓的 `as` 断言，优先补全真实类型。
 - **样式用 Tailwind v4**：主题令牌（颜色/字体等）在 `style.css` 的 `@theme` 中以 CSS 变量定义，**没有 `tailwind.config.js`**，改主题去改 `style.css`。多来源类名合并统一走 `cn()`。暗色模式基于 `.dark` 类（`@custom-variant dark`）。
 - **组件优先 shadcn-vue**：需要通用 UI（按钮/表格/对话框等）先 `add` 官方组件再在业务层组合，不重复造轮子。图标统一用 lucide。
-- **流式对话页的形状**（先例 `pages/ConversationsPage.vue` + `components/conversations/*`）：
-  - 路由两条共用一个页面组件：`/conversations?agentId=X` = 与该 Agent 的新对话（尚未创建，Agent 在问候语下方、输入框上方的卡片里选，发了首条消息才算会话存在，Agent 一旦定了不能改）；`/conversations/:id` = 已有会话。带 `nav` 的只有不带参数的那条。左侧列表 = 「+ 新对话」按钮，下面「历史对话」小标题 + 列表。
-  - 发送期间发送键换成「停止」，**必须点停止才能再发**（后端不做并发限制，互斥由前端保证）；停止 = `AbortController` 中断 fetch，服务端据此把轮次标为已取消。
-  - 所有能从界面状态推出来的东西都写成 `lib/conversation.ts` 的纯函数并用 vitest 盖住（帧解析 / 归并 / 历史转渲染模型 / 发送体），页面只做接线。
-  - 轮次消息的 `contents` 是多态数组（判别键 `$type`：`text` / `reasoning` / `functionCall` / `functionResult` / `uri` …），渲染按 `$type` 分发，不要把整条断言成单一内容类型；用户气泡只显示第一条 `text`（后面的 `text` 是后端拼进去的文档正文，不是用户打的字）。
-  - 助手正文用 markdown-it 渲染（`MarkdownText.vue`，`html: false` 不渲染原始 HTML）；后端生成类型里 `ChatRole` 是 `{ value }` 对象而运行时实际是字符串，`roleValue` 两种都认。
 
 ## 组件约定
 

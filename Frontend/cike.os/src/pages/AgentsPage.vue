@@ -3,7 +3,6 @@ import type { AgentDetailDto, AgentItemDto, AgentToolPackageOptionItemDto } from
 import { deleteApiV1AgentsById, getApiV1AgentsById, getApiV1AgentsPagedList, getApiV1AgentsToolOptions } from '@/api'
 import { Plus, Search } from '@lucide/vue'
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 import AgentCard from '@/components/agents/AgentCard.vue'
 import AgentFormSheet from '@/components/agents/AgentFormSheet.vue'
@@ -15,8 +14,6 @@ import TablePagination from '@/components/shared/TablePagination.vue'
 import { getErrorMessage } from '@/lib/errors'
 
 const PAGE_SIZE = 12
-
-const router = useRouter()
 
 const items = ref<AgentItemDto[]>([])
 const total = ref(0)
@@ -97,12 +94,6 @@ async function openEdit(agent: AgentItemDto) {
   }
 }
 
-/** Agent 卡片「对话」：跳到对话页的新建态并预选该 Agent（首条消息发出时才创建会话） */
-function openChat(agent: AgentItemDto) {
-  if (!agent.id) return
-  router.push({ path: '/conversations', query: { agentId: agent.id } })
-}
-
 function openDelete(agent: AgentItemDto) {
   deleting.value = agent
   deletingName.value = agent.name ?? ''
@@ -167,7 +158,7 @@ onMounted(() => {
       {{ hasFilters ? '没有符合条件的 Agent。' : 'Agent 为空，点击右上角新建。' }}
     </div>
     <div v-else class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-      <AgentCard v-for="agent in items" :key="agent.id" :item="agent" :edit-busy="detailBusy" @edit="openEdit" @remove="openDelete" @chat="openChat" />
+      <AgentCard v-for="agent in items" :key="agent.id" :item="agent" :edit-busy="detailBusy" @edit="openEdit" @remove="openDelete" />
     </div>
 
     <TablePagination v-model:page="page" :page-size="PAGE_SIZE" :total="total" @update:page="load" />
@@ -176,7 +167,7 @@ onMounted(() => {
     <DeleteConfirmDialog
       :open="deleting !== null"
       title="删除 Agent"
-      :description="`确定删除 Agent「${deletingName}」？已有会话仍可查看，但不能再对话。`"
+      :description="`确定删除 Agent「${deletingName}」？`"
       :loading="deleteBusy"
       @update:open="deleting = null"
       @confirm="confirmDelete"
