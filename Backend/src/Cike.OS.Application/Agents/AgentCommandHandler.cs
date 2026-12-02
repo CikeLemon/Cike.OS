@@ -4,6 +4,7 @@ using Cike.OS.Application.Agents.Commands;
 using Cike.OS.Application.Contracts.Agents.Dtos;
 using Cike.OS.Domain.Entities;
 using Cike.OS.Domain.Shared.Enums;
+using Cike.OS.Memory;
 
 namespace Cike.OS.Application.Agents;
 
@@ -14,7 +15,9 @@ namespace Cike.OS.Application.Agents;
 public class AgentCommandHandler(
     IRepository<AgentEntity, long> agentRepository,
     IReadOnlyRepository<ToolPackage, long> toolPackageRepository,
-    IReadOnlyRepository<Tool, long> toolRepository)
+    IReadOnlyRepository<Tool, long> toolRepository,
+    IRepository<MemoryEntry, long> memoryRepository,
+    IMemoryVectorIndex memoryVectorIndex)
 {
     [LocalEventHandler]
     public async Task CreateAsync(CreateAgentCommand command, CancellationToken cancellationToken = default)
@@ -45,11 +48,13 @@ public class AgentCommandHandler(
     [LocalEventHandler]
     public async Task DeleteAsync(DeleteAgentCommand command, CancellationToken cancellationToken = default)
     {
-        // 名下的工具与配置随聚合一并软删，没有任何守护（会话仍可查看，只是不能再对话）
+        // 名下的工具与配置随聚合一并软删，没有任何守护（会话仍可查看，只是不能再对话）；记忆条目与向量索引一并清掉
         var agent = await FindWithChildrenAsync(command.Id, cancellationToken)
             ?? throw new UserFriendlyException("Agent 不存在。");
 
         await agentRepository.DeleteAsync(agent, cancellationToken: cancellationToken);
+        await memoryRepository.ExecuteDeleteAsync(x => x.AgentId == agent.Id, cancellationToken);
+        await memoryVectorIndex.DeleteByAgentAsync(agent.TenantId, agent.Id, cancellationToken);
     }
 
     /// <summary>

@@ -3,7 +3,10 @@ using Cike.EventBus.Local;
 using Cike.FluentValidation;
 using Cike.OS.Application;
 using Cike.OS.EntityFrameworkCore;
+using Cike.OS.Runtime;
+using Cike.OS.Vector;
 using Cike.Security;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -14,7 +17,7 @@ namespace Cike.OS.Tests.Infrastructure;
 /// （AutoValidationEndpointFilterProvider 首次构造时从 ModuleLoader.Services 快照扫描），本宿主的快照里也要有 Validator，
 /// 否则哪个宿主最后初始化会决定 HTTP 测试里 [AutoValidation] 是否生效。
 /// Validator 只在 HTTP 管线里被执行，本宿主直接 Publish Command 的用例测试仍不触发校验。
-/// AI 侧接缝全部替换为假实现：脚本化 IChatClient、确定性向量、假 MCP 连接；向量库用进程内实现。
+/// AI 侧接缝全部替换为假实现：确定性向量、脚本化 IChatClient；向量库用进程内实现。
 /// </summary>
 [DependsOn(
     typeof(CikeOSApplicationModule),
@@ -27,6 +30,11 @@ public class CikeOSTestsModule : CikeModule
     {
         context.Services.AddSingleton<FakeCurrentUser>();
         context.Services.Replace(ServiceDescriptor.Singleton<ICurrentUser>(sp => sp.GetRequiredService<FakeCurrentUser>()));
+
+        context.Services.TryAddSingleton<IVectorStore, InMemoryVectorStore>();
+        context.Services.Replace(ServiceDescriptor.Singleton<IEmbeddingGenerator<string, Embedding<float>>>(_ => new FakeEmbeddingGenerator()));
+        context.Services.AddSingleton<FakeChatClientFactory>();
+        context.Services.AddSingleton<IChatClientFactory>(sp => sp.GetRequiredService<FakeChatClientFactory>());
 
         return base.ConfigureServicesAsync(context);
     }

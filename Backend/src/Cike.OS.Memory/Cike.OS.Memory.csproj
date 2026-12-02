@@ -7,6 +7,13 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Cike.Core" Version="$(CikeVersion)" />
+    <PackageReference Include="Microsoft.Extensions.AI" Version="10.11.1" />
+    <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="$(MicrosoftPackageVersion)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Cike.OS.Domain.Shared\Cike.OS.Domain.Shared.csproj" />
     <ProjectReference Include="..\Cike.OS.Vector\Cike.OS.Vector.csproj" />
   </ItemGroup>
 

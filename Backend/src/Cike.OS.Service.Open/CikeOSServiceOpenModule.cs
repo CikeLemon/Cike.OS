@@ -8,6 +8,7 @@ using Cike.OS.Application;
 using Cike.OS.Application.SkillPackages;
 using Cike.OS.EntityFrameworkCore;
 using Cike.OS.Service.Open.Swagger;
+using Cike.OS.Vector.Milvus;
 using Cike.Security;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
@@ -23,7 +24,8 @@ namespace Cike.OS.Service.Open;
     typeof(CikeFluentValidationModule),
 
     typeof(CikeOSApplicationModule),
-    typeof(CikeOSEntityFrameworkCoreModule)
+    typeof(CikeOSEntityFrameworkCoreModule),
+    typeof(CikeOSVectorMilvusModule)
 )]
 public class CikeOSServiceOpenModule : CikeModule
 {

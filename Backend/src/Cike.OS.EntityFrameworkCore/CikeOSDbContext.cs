@@ -38,6 +38,8 @@ public class CikeOSDbContext : CikeDbContext<CikeOSDbContext>
 
     public virtual DbSet<Tag> Tags { get; set; }
 
+    public virtual DbSet<MemoryEntry> MemoryEntries { get; set; }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
