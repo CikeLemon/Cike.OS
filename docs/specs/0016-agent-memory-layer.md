@@ -12,7 +12,7 @@
 
 在 `Cike.OS.Memory` 里建立两级长期记忆，挂在 MAF 的上下文提供者上随每轮对话生效：
 
-- **情景记忆**：每轮对话的消息原文向量化后存 Milvus，下一轮调模型前按当前输入做语义检索，把相关的历史消息 Id 命中注入上下文。原文不入向量库，MySQL 是唯一真相。
+- **情景记忆**：每轮对话的消息原文向量化后存 Milvus，下一轮调模型前按当前输入做语义检索，把相关的历史消息命中注入上下文。原文随向量记录存一份（`text` 列）作检索副本，命中后直接从向量库取；MySQL 是真相，增删改以 MySQL 为准、向量库跟着同步（与 MAF `ChatHistoryMemoryProvider` 同构，2026-12-03 核对业界后定）。
 - **语义记忆**：结构化的「记忆条目」（`MemoryEntry`，租户级聚合根）：关于某个用户 × 某个 Agent 的事实 / 偏好 / 纠正 / 进行中的事项。程序性记忆不另立模块，就是条目的一个类型。
   - **写**：会话的应用层用例在轮次结束后发布一个后台事件，后台用 LLM 从这一段消息里提取「值得长期记住的内容」，与该用户 × Agent 已有条目比对后做增 / 改 / 删，MySQL 与向量索引同步。
   - **读**：每轮调模型前，把该用户 × Agent 下「偏好 / 纠正」类条目作为常驻块注入（有条数与字符上限），再按当前输入检索语义记忆补 top-k。
@@ -72,7 +72,7 @@
 ### 向量存储（`Cike.OS.Vector`）
 
 - `IVectorStore`：`EnsureCollectionAsync(name, dimension, ct)`（幂等建集合）、`UpsertAsync(name, records, ct)`、`SearchAsync(name, vector, topK, filter, ct)`、`DeleteAsync(name, ids, ct)`、`DeleteAsync(name, filter, ct)`、`DeleteCollectionAsync(name, ct)`。相似度固定 COSINE。
-- `VectorRecord`：`Id`（string）、`Vector`（`ReadOnlyMemory<float>`）、`Metadata`（`Dictionary<string, string>`）。**原文不入向量库**，MySQL 是唯一真相；命中后按 Id 回 MySQL 取原文。
+- `VectorRecord`：`Id`（string）、`Vector`（`ReadOnlyMemory<float>`）、`Metadata`（`Dictionary<string, string>`），其中 `text` 是原文的检索副本，命中后直接取，不回 MySQL；真相仍在 MySQL，向量库只跟着同步。
 - `VectorFilter`：等值条件字典（字段 → 允许值集合）+ 可选一个数值字段的「≤ 值」条件。
 - `VectorSearchHit`：`Id`、`Score`、`Metadata`。
 - `InMemoryVectorStore`：进程内逐条余弦；与 Milvus 实现行为一致（同一接口契约），用于测试与未配 Milvus 的环境。
@@ -197,7 +197,7 @@
 - **后端**：`Cike.OS.Vector`（`IVectorStore` / `VectorRecord` / `VectorSearchHit` / `VectorFilter` / `InMemoryVectorStore` / `ZhipuEmbeddingOptions` / `ZhipuEmbeddingGenerator`，`CikeOSVectorModule` 绑定智谱配置）、`Cike.OS.Vector.Milvus`（`MilvusVectorOptions` / `MilvusVectorStore`，模块按 `Milvus:Endpoint` 空落内存实现）、`Cike.OS.Memory`（作用域 / 选项 / 情景存储 / 语义索引 / 提取协议与 LLM 实现 / 常驻块读侧接口）、`MemoryType` + `MemoryEntry`、`Application/Memories/`（命令 / 查询 / Validator / `MemoryCommandHandler` / `MemoryQueryHandler` / `MemoryEntryStore` / `Extraction/` 后台事件与 Handler）、`MemoryEntryService` 五条约定路由（`/api/v1/MemoryEntries`）、EF 配置 + 迁移 `20261202091731_MemoryEntry`（已应用到 dev MySQL）、`Runtime`：`AgentMemoryContextProvider` + `IChatClientFactory`、`appsettings` 的 `Zhipu` / `Memory` 节、删 Agent 连带清记忆条目与索引。
 - **测试**：`dotnet test` 269/269（新增 38：`MemoryEntryTests` 11、`MemoryEntryDtoValidatorTests` 6、`MemoryEntryHttpTests` 4、`InMemoryVectorStoreTests` 7、`LlmMemoryExtractorTests` 6、`MemoryExtractionTests` 3，含 Theory 展开）；测试宿主与 HTTP 宿主注册 `InMemoryVectorStore` + `FakeEmbeddingGenerator` + `FakeChatClientFactory`。`dotnet build` 0 新增警告；主服务以 Development 启动（DI 校验通过）并抓到 swagger 的 `MemoryEntryService` 标签与 DTO。
 - **与 spec 的偏离**：
-  1. **原文随向量记录存一份**（`text` 列 / 元数据 `text`）：spec 写「原文不入向量库」，但情景记忆的写入方是运行时的上下文提供者（没有关系库里的消息 Id），命中后要回 MySQL 取原文做不到；语义索引同理存一份免去回查。
+  1. **原文随向量记录存一份**（`text` 列 / 元数据 `text`）：初稿写「原文不入向量库」，实现时因情景记忆的写入方是运行时的上下文提供者（没有关系库里的消息 Id）改成了存一份；2026-12-03 核对业界（MAF `ChatHistoryMemoryProvider`、Mem0、Letta、Zep、LlamaIndex 都是原文随向量存，命中直接取），用户裁决维持，第 15 / 75 行已同步，不再算偏离。
   2. **提供者基类是 MAF `AIContextProvider`**（`ProvideAIContextAsync` / `StoreAIContextAsync`，官方文档写法），不是 spec 说的 `ChatHistoryProvider`；`StateKey` 在 1.28.0 不是 virtual，无状态所以没有覆盖。
   3. **`IChatClientFactory.CreateAsync(modelProviderId, modelName)`**（不是 `ModelId`）：会话消息上记录的就是提供方 Id + 模型名。**Handler 以可选依赖（`= null`）消费它**：会话运行时重构落地前没有实现，不这样写宿主的 DI 校验会在启动时直接失败；没有实现时记警告后跳过提取。
   4. **新增 `IMemoryEntryStore`**（Memory 类库接口，Application 的 `MemoryEntryStore` 实现）：运行时提供者取常驻块需要查关系库，运行时不能碰仓储。

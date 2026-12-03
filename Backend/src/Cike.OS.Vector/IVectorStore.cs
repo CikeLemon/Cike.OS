@@ -2,7 +2,7 @@ namespace Cike.OS.Vector;
 
 /// <summary>
 /// 向量存储抽象：建集合 / upsert / 余弦检索 / 删除。相似度固定 COSINE。
-/// 原文以元数据 <c>text</c> 随记录存一份，命中后不必回关系库取。
+/// 原文以元数据 <c>text</c> 随记录存一份作检索副本，命中后直接取，不回关系库；真相在 MySQL，向量库只跟着同步。
 /// </summary>
 public interface IVectorStore
 {
