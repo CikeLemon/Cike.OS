@@ -18,49 +18,6 @@ declare module 'vue-router' {
 /** 页面路由（未包裹布局）；导航、标题与图标的单一来源 */
 const pageRoutes: RouteRecordRaw[] = [
   {
-    path: '/conversations',
-    component: () => import('@/pages/ConversationsPage.vue'),
-    meta: { title: '对话', nav: true, icon: MessageSquare },
-  },
-  {
-    path: '/agents',
-    component: () => import('@/pages/AgentsPage.vue'),
-    meta: { title: 'Agent', nav: true, icon: Bot },
-  },
-  {
-    name: 'model-providers',
-    path: '/model-providers',
-    component: () => import('@/pages/ModelProvidersPage.vue'),
-    meta: { title: '模型提供方', nav: true, icon: Server },
-  },
-  {
-    name: 'tool-packages',
-    path: '/tool-packages',
-    component: () => import('@/pages/ToolPackagesPage.vue'),
-    meta: { title: '工具包', nav: true, icon: Package },
-  },
-  {
-    name: 'tool-package-detail',
-    path: '/tool-packages/:id',
-    component: () => import('@/pages/ToolPackageDetailPage.vue'),
-    meta: { title: '工具包详情' },
-  },
-  {
-    path: '/tool-package-categories',
-    component: () => import('@/pages/ToolPackageCategoriesPage.vue'),
-    meta: { title: '工具包分类', nav: true, icon: FolderOpen },
-  },
-  {
-    path: '/tags',
-    component: () => import('@/pages/TagsPage.vue'),
-    meta: { title: '标签', nav: true, icon: Tag },
-  },
-  {
-    path: '/settings',
-    component: () => import('@/pages/SettingsPage.vue'),
-    meta: { title: '设置', nav: true, icon: Settings },
-  },
-  {
     path: '/:pathMatch(.*)*',
     component: () => import('@/pages/NotFoundPage.vue'),
     meta: { title: '页面未找到' },

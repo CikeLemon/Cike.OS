@@ -3,10 +3,8 @@ using Cike.Cqrs;
 using Cike.EventBus.Local;
 using Cike.MultiTenancy;
 using Cike.OS.Application.Contracts;
-using Cike.OS.Application.SkillPackages;
 using Cike.OS.Domain;
 using Cike.OS.Memory;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Cike.OS.Application;
 
@@ -24,7 +22,6 @@ public class CikeOSApplicationModule : CikeModule
 {
     public override Task ConfigureServicesAsync(ServiceConfigurationContext context)
     {
-        context.Services.Configure<SkillStorageOptions>(context.Services.GetConfiguration().GetSection(SkillStorageOptions.SectionName));
         return base.ConfigureServicesAsync(context);
     }
 }
