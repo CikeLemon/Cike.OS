@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
+using Cike.Core.DependencyInjection;
 using Cike.OS.Vector;
 using Microsoft.Extensions.Options;
 using Milvus.Client;
@@ -11,8 +12,10 @@ namespace Cike.OS.Vector.Milvus;
 /// Milvus 实现（Milvus.Client V1 API）。集合是固定形状：主键 id（VarChar）+ vector（FloatVector）+ text（VarChar，原文）
 /// + 六个 Int64 标量列（tenant_id / user_id / agent_id / conversation_id / message_id / sequence），元数据里没有的键写 0。
 /// 只有 id 与六个标量键能参与过滤，其余元数据键不入库。
+/// <see cref="DependencyAttribute.ReplaceServices"/>：加载了 Milvus 模块就盖掉默认的进程内 <see cref="InMemoryVectorStore"/>，成为 <see cref="IVectorStore"/>。
 /// </summary>
-public sealed class MilvusVectorStore(IOptions<MilvusVectorOptions> options) : IVectorStore
+[Dependency(ReplaceServices = true)]
+public sealed class MilvusVectorStore(IOptions<MilvusVectorOptions> options) : IVectorStore, ISingletonDependency
 {
     private const string IdField = "id";
     private const string VectorField = "vector";

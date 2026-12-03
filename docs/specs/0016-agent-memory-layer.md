@@ -204,7 +204,8 @@
   5. **Milvus 集合固定形状**：id（VarChar 主键）/ vector / text + 六个 Int64 标量列，只有这几个键能过滤；元数据里其它键不入库（Milvus.Client V1 API 以 GitHub 源码核对）。
   6. **`EpisodicMessage` / `EpisodicHit` 的 Id 是字符串**（运行时用随机 Id），不是消息主键 long。
   7. **`IEmbeddingGenerator` 10.11 没有 `Dimensions` 属性**：集合维度以生成器实际输出的向量长度为准（先算一条向量再建集合）。
-  8. **模块依赖**：`CikeOSApplicationModule` 加 `DependsOn(CikeOSMemoryModule)`（否则 Memory 类库的类型不被扫描注册）；`CikeOSServiceOpenModule` 加 `DependsOn(CikeOSVectorMilvusModule)`（spec 写「不改」，但不加载它 `IVectorStore` 没人注册）。
+  8. **模块依赖**：`CikeOSApplicationModule` 加 `DependsOn(CikeOSMemoryModule)`（否则 Memory 类库的类型不被扫描注册）；`CikeOSServiceOpenModule` **不加载** Milvus 模块（dev / 测试用进程内向量库，要用 Milvus 时宿主模块 `DependsOn(CikeOSVectorMilvusModule)` 即可）。
+   - 2026-12-03 更正：第一版在 `CikeOSVectorMilvusModule` / 测试模块里手写了 `TryAddSingleton<IVectorStore, ...>`、`Replace`、`AddSingleton` 选实现与注册假实现，违反框架「标记接口自动注册、不手写 services.AddXxx」规则。已改为：两个实现都标 `ISingletonDependency`（后注册者胜出），假实现标 `ISingletonDependency` + `[Dependency(ReplaceServices = true)]`，模块里只留 `Configure<Options>`。
   9. **`[AutoValidation]` 标了**（spec 写不标）：同目录其它端点类都标了，不标 FluentValidation 不跑。
   10. **EF 冒烟断言放在 `MemoryEntryTests`**：spec 提到的 `EntityConfigurationSmokeTests` 文件已随会话运行时代码删除，仓库里没有。
   11. **提取落库改为批量**（CodeReview 应修）：循环内只分 adds / updates / deletes，循环外 `InsertManyAsync` / `UpdateManyAsync` / `DeleteManyAsync`，索引侧 `IMemoryVectorIndex` 加 `UpsertManyAsync` / `DeleteManyAsync` 一次 embedding 调用；共享条目被改写时索引作用域用条目自己的 UserId（否则 user_id 会被改成本次会话用户）；`IChatClientFactory` 判空提前到查库之前。

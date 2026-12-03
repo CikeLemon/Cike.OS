@@ -1,12 +1,13 @@
 using System.Collections.Concurrent;
+using Cike.Core.DependencyInjection;
 
 namespace Cike.OS.Vector;
 
 /// <summary>
-/// 进程内向量存储：逐条余弦相似。给测试与没配 Milvus 的开发环境用，与 Milvus 实现解释同一份接口契约。
-/// 实现按单例使用，内部按集合名分段、每段各自加锁。
+/// 进程内向量存储：逐条余弦相似。标记接口自动注册为默认 <see cref="IVectorStore"/>，给测试与没加载 Milvus 模块的环境用；
+/// Milvus 类库的实现用 <see cref="DependencyAttribute.ReplaceServices"/> 盖掉它。
 /// </summary>
-public sealed class InMemoryVectorStore : IVectorStore
+public sealed class InMemoryVectorStore : IVectorStore, ISingletonDependency
 {
     private readonly ConcurrentDictionary<string, Collection> _collections = new(StringComparer.Ordinal);
 

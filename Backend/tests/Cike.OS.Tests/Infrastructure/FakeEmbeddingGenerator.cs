@@ -1,12 +1,15 @@
+using Cike.Core.DependencyInjection;
 using Microsoft.Extensions.AI;
 
 namespace Cike.OS.Tests.Infrastructure;
 
 /// <summary>
 /// 确定性假 embedding：同样文本得到同样向量，不同文本向量不同（按字符把权重撒到各维上）。
-/// 不碰真实模型，给内存向量库与索引同步的用例用。
+/// 不碰真实模型，给内存向量库与索引同步的用例用。标记接口自动注册，<see cref="DependencyAttribute.ReplaceServices"/>
+/// 让它替换 Vector 类库里的智谱实现。
 /// </summary>
-public sealed class FakeEmbeddingGenerator : IEmbeddingGenerator<string, Embedding<float>>
+[Dependency(ReplaceServices = true)]
+public sealed class FakeEmbeddingGenerator : IEmbeddingGenerator<string, Embedding<float>>, ISingletonDependency
 {
     public const int DefaultDimension = 16;
 

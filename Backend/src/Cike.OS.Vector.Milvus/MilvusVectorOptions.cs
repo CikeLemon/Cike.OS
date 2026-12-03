@@ -1,6 +1,6 @@
 namespace Cike.OS.Vector.Milvus;
 
-/// <summary>Milvus 连接配置：Endpoint 为空表示没配 Milvus，由模块落到进程内实现。</summary>
+/// <summary>Milvus 连接配置。</summary>
 public sealed class MilvusVectorOptions
 {
     public const string SectionName = "Milvus";
