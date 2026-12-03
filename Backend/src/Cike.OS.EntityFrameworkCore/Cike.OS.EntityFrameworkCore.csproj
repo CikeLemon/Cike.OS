@@ -27,8 +27,4 @@
     <ProjectReference Include="..\Cike.OS.Domain\Cike.OS.Domain.csproj" />
   </ItemGroup>
 
-  <ItemGroup>
-    <Folder Include="Repositories\" />
-  </ItemGroup>
-
 </Project>

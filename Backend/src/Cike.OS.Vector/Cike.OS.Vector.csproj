@@ -12,8 +12,4 @@
     <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="$(MicrosoftPackageVersion)" />
   </ItemGroup>
 
-  <ItemGroup>
-    <Folder Include="Internals\" />
-  </ItemGroup>
-
 </Project>

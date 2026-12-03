@@ -14,14 +14,6 @@ public class CikeOSDbContext : CikeDbContext<CikeOSDbContext>
 
     public virtual DbSet<ToolPackage> ToolPackages { get; set; }
 
-    public virtual DbSet<ToolPackageCategory> ToolPackageCategories { get; set; }
-
-    public virtual DbSet<AgentEntity> Agents { get; set; }
-
-    public virtual DbSet<AgentTool> AgentTools { get; set; }
-
-    public virtual DbSet<AgentToolConfiguration> AgentToolConfigurations { get; set; }
-
     public virtual DbSet<Conversation> Conversations { get; set; }
 
     public virtual DbSet<ConversationMember> ConversationMembers { get; set; }
@@ -35,10 +27,6 @@ public class CikeOSDbContext : CikeDbContext<CikeOSDbContext>
     public virtual DbSet<ModelEntity> Models { get; set; }
 
     public virtual DbSet<ModelProvider> ModelProviders { get; set; }
-
-    public virtual DbSet<Tag> Tags { get; set; }
-
-    public virtual DbSet<MemoryEntry> MemoryEntries { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

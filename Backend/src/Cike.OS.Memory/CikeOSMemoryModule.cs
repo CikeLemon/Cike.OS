@@ -1,6 +1,5 @@
 using Cike.Core.Modularity;
 using Cike.OS.Vector;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Cike.OS.Memory;
 
@@ -10,7 +9,6 @@ public class CikeOSMemoryModule : CikeModule
 {
     public override Task ConfigureServicesAsync(ServiceConfigurationContext context)
     {
-        context.Services.Configure<MemoryOptions>(context.Services.GetConfiguration().GetSection(MemoryOptions.SectionName));
         return base.ConfigureServicesAsync(context);
     }
 }
