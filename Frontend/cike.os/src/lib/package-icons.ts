@@ -1,0 +1,83 @@
+import type { Component } from 'vue'
+import {
+  BookOpen,
+  Bot,
+  Box,
+  Brain,
+  Briefcase,
+  Bug,
+  Calendar,
+  Code,
+  Coins,
+  Database,
+  FileCode,
+  FileSearch,
+  Folder,
+  Globe,
+  Hammer,
+  Image,
+  Languages,
+  Mail,
+  Map,
+  MessageSquare,
+  Music,
+  Package,
+  Puzzle,
+  Rocket,
+  Search,
+  Settings,
+  Shield,
+  Sparkles,
+  Sun,
+  Terminal,
+  Wrench,
+  Zap,
+} from '@lucide/vue'
+
+export const PACKAGE_ICON_NAMES = [
+  'package', 'briefcase', 'box', 'folder', 'zap', 'rocket', 'sparkles', 'wrench', 'hammer', 'puzzle',
+  'terminal', 'code', 'bug', 'file-code', 'file-search', 'search', 'database', 'globe', 'map', 'shield',
+  'bot', 'brain', 'sun', 'message-square', 'mail', 'book-open', 'languages', 'music', 'image', 'calendar',
+  'coins', 'settings',
+] as const
+
+export type PackageIconName = (typeof PACKAGE_ICON_NAMES)[number]
+
+const PACKAGE_ICONS: Record<PackageIconName, Component> = {
+  package: Package,
+  briefcase: Briefcase,
+  box: Box,
+  folder: Folder,
+  zap: Zap,
+  rocket: Rocket,
+  sparkles: Sparkles,
+  wrench: Wrench,
+  hammer: Hammer,
+  puzzle: Puzzle,
+  terminal: Terminal,
+  code: Code,
+  bug: Bug,
+  'file-code': FileCode,
+  'file-search': FileSearch,
+  search: Search,
+  database: Database,
+  globe: Globe,
+  map: Map,
+  shield: Shield,
+  bot: Bot,
+  brain: Brain,
+  sun: Sun,
+  'message-square': MessageSquare,
+  mail: Mail,
+  'book-open': BookOpen,
+  languages: Languages,
+  music: Music,
+  image: Image,
+  calendar: Calendar,
+  coins: Coins,
+  settings: Settings,
+}
+
+export function packageIcon(name?: string | null): Component {
+  return (name && PACKAGE_ICONS[name as PackageIconName]) || Package
+}

@@ -40,13 +40,15 @@ src/
 │                       #   sdk.gen.ts（每个端点一个类型化函数，从 '@/api' 导入）/ types.gen.ts（DTO 类型，枚举为数字字面量、long 为 string）
 │                       #   client.gen.ts（`client` 实例，从 '@/api/client.gen' 导入）
 ├─ components/          # 业务组件（自己写）
-│  ├─ shared/           # 跨模块复用的业务包装（DeleteConfirmDialog、TablePagination）
-│  ├─ tool-packages/ tool-package-categories/ tools/ tags/ model-providers/ agents/   # 按模块分目录；*.test.ts 旁边放纯函数测试（tags/ 下有跨模块复用的 TagMultiSelect）
+│  ├─ shared/           # 跨模块复用的业务包装（DeleteConfirmDialog、ListPagination、FormField、TextInput、TextAreaInput）
+│  ├─ tool-packages/ tools/ model-providers/   # 按模块分目录；*.test.ts 旁边放纯函数测试
 │  └─ ui/               # shadcn-vue 生成物——勿手改，见专节
 ├─ lib/
-│  ├─ errors.ts         # getErrorMessage(result)：从生成 client 的失败结果提取中文文案（字串 / ProblemDetails.errors / 404 / 5xx）
-│  ├─ tool-status.ts tool-type.ts model-provider-protocol.ts agent-options.ts format.ts filter.ts   # 与后端枚举对齐的 const 对象 + 纯函数（agent-options 含可空下拉的「不设置」哨兵 SELECT_UNSET）
-│  └─ utils.ts          # cn()：clsx + tailwind-merge 合并类名
+│  ├─ errors.ts         # getErrorMessage / getErrorDetails：从生成 client 的失败结果提取中文文案与 ProblemDetails 的 errors 字典（字串 / errors / title / 404 / 5xx）
+│  ├─ format.ts         # formatDateTime
+│  ├─ tool-type.ts http-transport-mode.ts model-provider-protocol.ts tool-value.ts package-icons.ts   # 与后端枚举对齐的 const 对象 + 标签映射 + 工具包图标候选
+│  ├─ model-provider-form.ts tool-form.ts tool-package-form.ts   # 各模块表单模型与纯函数（回填 / 校验 / 转 Dto）
+│                       # 类名合并用 `cn` 包（ui 生成物自带导入），仓库内没有 src/lib/utils.ts
 ├─ assets/              # 图片等静态资源
 └─ composables/         # 组合式函数（约定目录，按需惰性创建）
 ```
@@ -67,7 +69,7 @@ if (error) toast.error(getErrorMessage(error))
 ```
 
 - **后端契约变更后跑 `pnpm gen:api` 重新生成，不手改 `src/api/` 生成物。生成类型的命名与后端一一对应：`XxxDetailDto` 详情、`XxxItemDto` 列表行、`Xxx<功能>ItemDto` 选项 / 候选、`CreateXxxDto` / `UpdateXxxDto` / `SaveXxxDto` 输入；看到类型名就知道它该用在哪里。
-- **编辑一律调详情接口，禁止拿列表行回填表单**（2026-11-28 用户点名「代码就烂透了」）：列表行（`XxxItemDto`）只有列表显示的字段，点「编辑」要按 Id 调详情接口（`getXxxById`），成功后才打开表单、失败 toast 不打开，请求期间编辑按钮禁用防重入；先例 `TagsPage.openEdit`、`ToolPackagesPage.openEdit`、`ToolPackageDetailPage.openEditTool`、`AgentsPage.openEdit`。
+- **编辑一律调详情接口，禁止拿列表行回填表单**（2026-11-28 用户点名「代码就烂透了」）：列表行（`XxxItemDto`）只有列表显示的字段，点「编辑」要按 Id 调详情接口（`getXxxById`），成功后才打开表单、失败 toast 不打开，请求期间编辑按钮禁用防重入；先例 `ModelProvidersPage.openEdit`、`ToolPackagesPage.openEdit`、`ToolPackageDetailPage.openEdit`。
 - 函数名由后端路由拼接而来（后端 swagger 无 operationId），如 `putApiV1PermissionsById`。
 - 后端 API 地址一律来自 `.env.[mode]`，**禁止在代码或配置里硬编码**；只有 `development` / `production` 两套环境，没有测试环境：
   - `VITE_API_BASE_URL`：浏览器直连的基地址（`main.ts` 里 `client.setConfig`）；开发态留空 = 同源，由 Vite 代理 `/api`
@@ -99,14 +101,15 @@ if (error) toast.error(getErrorMessage(error))
 - **组件命名模式**：表单类独立成 `*Form.vue`，对话框类独立成 `*Dialog.vue` / `*Modal.vue`（确认框用 shadcn-vue 的 `AlertDialog`），不内联在页面或其它组件里。
 - **列表页的排序与时间列**：
   - 分页列表默认传 `Sorting: 'UpdatedAt desc'`（最近更新的在最前），由前端传、不烤进后端；表单里用来挑条目的下拉 / 选择器不在此列，按名称排。
-  - 实体列表页的时间显示按形态区分（2026-11-29 Agent 列表改卡片时定稿）：**表格列表**（模型提供方、工具包、标签、工具包分类）同时显示「创建时间」「更新时间」两列，放在操作列前；**卡片列表**只显示更新时间，放卡片底部小字「更新于 …」（Agent 已落实）。都用 `lib/format.ts` 的 `formatDateTime`。聚合内子项表（提供方表单里的模型、工具包详情里的工具）不加——它们随父级一起维护，不是独立的实体列表页。
-  - 卡片列表沿 Agent 列表先例：`grid gap-4 md:grid-cols-2 xl:grid-cols-3`、每页 12、骨架 6 张 `h-40`、空态虚线框；卡片是独立业务组件（`components/<模块>/XxxCard.vue`），页面只管网格 / 骨架 / 空态 / 分页；操作按钮放 `CardFooter` 右侧、ghost 带文字。
+  - 实体列表页的时间显示按形态区分（2026-11-29 Agent 列表改卡片时定稿）：**表格列表**同时显示「创建时间」「更新时间」两列，放在操作列前（现为工具包详情页里的工具表）；**卡片列表**只显示更新时间，放卡片底部小字「更新于 …」（模型提供方、工具包、Agent 已落实）。都用 `lib/format.ts` 的 `formatDateTime`。聚合内子项表（提供方表单里的模型、工具包详情里的工具）不加——它们随父级一起维护，不是独立的实体列表页。
+  - 卡片列表沿 Agent 列表先例：`grid gap-4 md:grid-cols-2 xl:grid-cols-3`、每页 12、骨架 6 张 `h-40`、空态虚线框；卡片是独立业务组件（`components/<模块>/XxxCard.vue`），页面只管网格 / 骨架 / 空态 / 分页（`components/shared/ListPagination.vue`，`total <= pageSize` 时只渲染「共 N 条」）；操作按钮放 `CardFooter` 右侧、ghost 带文字；**卡片等高贴底用 `CardFooter` 的 `mt-auto`，不要给 `CardHeader` 加 `flex-1`**（后者会让描述下飘）。
 - **图标只用 `@lucide/vue`**：本项目依赖的是 `@lucide/vue`，禁止引入 `lucide-vue-next` 或其它图标库（两者包名 / API 不同，混用会重复打包）。
-- **shadcn-vue `Select` 的两条硬规则**（2026-11-27 Agent 表单走查实测）：① `SelectItem` 的 `value` 不能是空串（reka-ui 把空串保留给清除选择，传空串整组下拉卡死）——可空字段统一用 `lib/agent-options.ts` 的 `SELECT_UNSET` 哨兵表示「不设置」，表单状态 ↔ 下拉值用 `toSelectValue` / `fromSelectValue` 互转；② `SelectItem` 的 `value` 与 `v-model` 的类型必须一致（数字枚举选项要 `String(option.value)`，否则选中后触发器回显空白）。
+- **shadcn-vue `Select` 的两条硬规则**（2026-11-27 Agent 表单走查实测）：① `SelectItem` 的 `value` 不能是空串（reka-ui 把空串保留给清除选择，传空串整组下拉卡死）——可空字段用一个哨兵值表示「不设置」，表单状态 ↔ 下拉值用互转函数处理；② `SelectItem` 的 `value` 与 `v-model` 的类型必须一致（数字枚举选项要 `String(option.value)`，否则选中后触发器回显空白）；`Select` / `Checkbox` 这类 `modelValue` 宽于 `string | boolean` 的控件，业务层用 `:model-value` + `@update:model-value="v => field = String(v)"` 收窄（已封装为 `shared/TextInput.vue` / `TextAreaInput.vue`）。
 - **`Input type="number"` 的 `v-model` 会把值转成 number**：表单状态即使声明为 `string`，运行时也是 number，转换函数要同时接受两种（先例 `agent-form.ts` 的 `inputToNumber`），直接 `.trim()` 会炸；封装成子组件时若 `defineModel<string>`，内部要用 `:model-value` + `@update:model-value="v => model = String(v)"` 回写成字符串，否则出 `[Vue warn]: Invalid prop type`（2026-11-28 `AgentSliderField` 走查实测）。
 - **受控输入走组件声明的 `v-model` / `:model-value` + `@update:model-value`**：不要给 shadcn `Input` 传 `:value` + `@input`，它的内部 `v-model` 会与透传的 `value` 打架，表单状态拿不到输入。
-- **多步表单用右侧抽屉 + shadcn-vue `Stepper` 向导式**（2026-11-28 用户点名「我要的是步骤条，不是 tab 页签」，随后又要求居中对话框改抽屉、三步并为两步）：容器用 `Sheet`（结构同 `ToolEditSheet`：Header / 固定不滚的步骤条区 / `grid flex-1 content-start overflow-y-auto` 表单 / `SheetFooter`），不用居中 `Dialog`；步骤划分按「必填 + 可选项」与「可选的勾选」分开，步数尽量少；底部「上一步 / 下一步」，「保存」只在最后一步；步骤头只能回到已走过的步（新建只解锁 ①，编辑态全开），用 `:linear="false"` + 每项 `:disabled` 控制；「下一步」触发当前步的必填校验，「保存」全量校验并跳回编号最小的出错步、步骤条标红（可选步骤如「绑定工具」没有必填项、不选也能保存）；校验文案按「此刻仍不合法」实时算（`computed(validateAgentStep(form, step))`），不要存一份错误快照导致改对了红字不消；先例 `AgentFormSheet.vue` + `agent-form.ts` 的 `validateAgentStep`。
-- **可选步骤里「缺值不阻断、但要确认」的交互**（2026-12-01 Agent 工具配置定稿）：带必填参数的工具勾选后在行下方展开参数字段（`AgentToolParameterFields`，敏感值密码框），缺必填的行标红并提示「保存后不会被挂载」；保存**不禁用**，有缺值时先弹 `AlertDialog` 确认「仍要保存？」，确认走普通 `Button`（不用 `AlertDialogAction`，见下文坑）。判定与过滤都走纯函数（`missingRequiredTools` / `agentFormToBody` 只输出仍生效工具的配置），组件只接线；勾选时为带参数的生效工具建好空值字典（`ensureValueDictionaries`），**不要在渲染期 emit** 补建字典（会触发渲染中更新父状态的 Vue 警告）。
+- **多步 / 长表单用右侧抽屉**（2026-11-28 用户点名「我要的是步骤条，不是 tab 页签」，随后又要求居中对话框改抽屉、三步并为两步）：容器用 `Sheet`（结构同 `ToolEditSheet`：Header / `grid flex-1 content-start overflow-y-auto` 表单 / `SheetFooter`），不用居中 `Dialog`；需要分步时用 shadcn-vue `Stepper` 向导式（先例 `AgentFormSheet` 的两步），步数尽量少；底部「上一步 / 下一步」，「保存」只在最后一步；步骤头只能回到已走过的步（新建只解锁 ①，编辑态全开），用 `:linear="false"` + 每项 `:disabled` 控制；「下一步」触发当前步的必填校验，「保存」全量校验并跳回编号最小的出错步、步骤条标红（可选步骤如「绑定工具」没有必填项、不选也能保存）。**创建时先选不可变的类型再进表单**（先例：工具抽屉前的 `ToolTypePickerDialog`，选定后类型在表单里是只读徽标）。
+- **可选步骤里「缺值不阻断、但要确认」的交互**（2026-12-01 Agent 工具配置定稿）：带必填参数的工具勾选后在行下方展开参数字段，缺必填的行标红并提示「保存后不会被挂载」；保存**不禁用**，有缺值时先弹 `AlertDialog` 确认「仍要保存？」，确认走普通 `Button`（不用 `AlertDialogAction`，见下文坑）。判定与过滤都走纯函数，组件只接线；勾选时为带参数的生效工具建好空值字典，**不要在渲染期 emit** 补建字典（会触发渲染中更新父状态的 Vue 警告）。
+- **校验红字实时算，不要存快照**（2026-12-03 走查抓到「改对了红字还在」）：`const errors = computed(() => showErrors.value ? validateForm(form) : {})`，`showErrors` 在首次点「保存」时置 true、弹窗打开时重置；服务端返回的 ProblemDetails `errors` 字典另存一份 `serverErrors` 合并进同一个 computed。
 - **shadcn-vue `Stepper` 生成物的三个坑**：① `StepperSeparator` 自身没有高度，业务层必须传 `h-px`（可加 `absolute top-5 left-[calc(50%+20px)] w-[calc(100%-40px)]` 画在两个序号之间），否则分隔线高度 0 不可见；② 未到达的步只有序号减淡，标题要自己加 `group-data-[disabled]:text-muted-foreground`；③ reka 的 `linear` 默认 true，不关掉就不能从 ① 直接点 ③。
 - **shadcn-vue `Slider` 的 `v-model` 是 `number[]`**：业务层用计算属性 / `toSliderValue` 互转单值，不要把数组漏进表单状态；「未设置」用数字框为空表达、滑块停在最小值，**不要用 `disabled` 表达未设置**（否则没法从空状态拖起来）；拖动写入的值用 `toFixed(1)` 归一，`Math.round(x/0.1)*0.1` 会得到 0.30000000000000004；reka 的单值滑块 thumb 没有 `aria-label`，`ui/slider/Slider.vue` 生成物已加一个 `ariaLabel` 透传（唯一的生成物微调），业务层传 `:aria-label="字段名"`。
 

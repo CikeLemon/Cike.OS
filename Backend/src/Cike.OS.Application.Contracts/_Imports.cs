@@ -1,4 +1,5 @@
 global using Cike.Core.Modularity;
+global using Cike.Contracts.EntityDtos;
 global using Cike.OS.Domain.Shared;
 global using Cike.OS.Domain.Shared.Enums;
 global using Cike.OS.Domain.Shared.ValueObjects;

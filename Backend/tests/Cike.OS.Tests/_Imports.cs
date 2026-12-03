@@ -1,1 +1,13 @@
+global using Cike.Contracts.EntityDtos;
 global using Cike.Core.Exceptions;
+global using Cike.Data;
+global using Cike.Data.DataFilters;
+global using Cike.OS.EntityFrameworkCore;
+global using Microsoft.AspNetCore.Builder;
+global using Microsoft.AspNetCore.Hosting;
+global using Microsoft.AspNetCore.Mvc.Testing;
+global using Microsoft.Data.Sqlite;
+global using Microsoft.EntityFrameworkCore;
+global using Microsoft.Extensions.DependencyInjection;
+global using Microsoft.Extensions.DependencyInjection.Extensions;
+global using Xunit;

@@ -1,6 +1,6 @@
 import type { Component } from 'vue'
 import type { RouteRecordRaw } from 'vue-router'
-import { Bot, FolderOpen, MessageSquare, Package, Server, Settings, Tag } from '@lucide/vue'
+import { Package, Server } from '@lucide/vue'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -18,6 +18,21 @@ declare module 'vue-router' {
 /** 页面路由（未包裹布局）；导航、标题与图标的单一来源 */
 const pageRoutes: RouteRecordRaw[] = [
   {
+    path: '/model-providers',
+    component: () => import('@/pages/ModelProvidersPage.vue'),
+    meta: { title: '模型提供方', nav: true, icon: Server },
+  },
+  {
+    path: '/tool-packages',
+    component: () => import('@/pages/ToolPackagesPage.vue'),
+    meta: { title: '工具包', nav: true, icon: Package },
+  },
+  {
+    path: '/tool-packages/:id',
+    component: () => import('@/pages/ToolPackageDetailPage.vue'),
+    meta: { title: '工具包详情' },
+  },
+  {
     path: '/:pathMatch(.*)*',
     component: () => import('@/pages/NotFoundPage.vue'),
     meta: { title: '页面未找到' },
@@ -26,7 +41,7 @@ const pageRoutes: RouteRecordRaw[] = [
 
 /** 按布局注册体系装配路由：相邻且同布局的页面归入同一布局父路由 */
 function buildRoutes(pages: RouteRecordRaw[], defaultLayout: Component): RouteRecordRaw[] {
-  const routes: RouteRecordRaw[] = [{ path: '/', redirect: '/conversations' }]
+  const routes: RouteRecordRaw[] = [{ path: '/', redirect: '/model-providers' }]
   let current: { layout: Component; children: RouteRecordRaw[] } | undefined
   for (const page of pages) {
     const layout = page.meta?.layout ?? defaultLayout

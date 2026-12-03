@@ -26,7 +26,7 @@ public class HttpMcpToolSetting : ToolSetting
 
     public string Endpoint { get; set; } = null!;
 
-    public HttpTransportMode TransportMode { get; set; } = HttpTransportMode.StreamableHttp;
+    public HttpTransportMode TransportMode { get; set; } = HttpTransportMode.AutoDetect;
 
     public TimeSpan ConnectionTimeout { get; set; } = TimeSpan.FromSeconds(30);
 

@@ -12,8 +12,8 @@
 
 ### 新代码放置规则
 
-- 新实体/聚合根 → `Domain`，按限界上下文建子目录（现有：`Subjects/`）
-- 新枚举/常量 → `Domain.Shared/Enums/`；需要被契约层复用的值对象 → `Domain.Shared/ValueObjects/`（直接作为 API 契约与持久化形状，不建 `*Dto` 镜像；判据见 `docs/adr/0003-工具值对象直接作为API契约.md`）
+- 新实体/聚合根 → `Domain/Entities/`（当前实体平铺，会话重构时再按限界上下文分子目录）
+- 新枚举/常量 → `Domain.Shared/Enums/`；需要被契约层复用的值对象 → `Domain.Shared/ValueObjects/`（直接作为 API 契约与持久化形状，不建 `*Dto` 镜像；多态值对象用 `[JsonPolymorphic]` + int 判别值，先例 `ModelProviderSetting` / `ToolSetting`）
 - 手写 JSON 序列化/反序列化（EF 值转换等）一律走 `Domain.Shared/Json/JsonHelper`，不要各自传 `(JsonSerializerOptions?)null`：它的默认选项开着 `AllowOutOfOrderMetadataProperties`（MySQL json 列会重排成员，多态判别键 `type` 不保证在首位），关掉就会在线上读不出来。
 - **多态值对象不要声明名为 `Type` 的属性**：Web 端 JSON 是 camelCase，`Type` 会变成 `type` 与判别键撞名（STJ 抛「conflicts with an existing metadata property name」，swagger 500）。也不要换成别的名字在基类上放「当前是哪个子类型」的投影属性（做过一版 `[JsonIgnore]` 的 `Protocol` 投影，用户否决后已删）：它是哪个子类就已经说明了类型，需要判断时直接用 `is` / 类型模式匹配（先例 `ModelProviderSetting` 与 `ModelProviderSettingRules`）。另：读侧实体 → DTO 一律走 Mapster `Adapt`（框架 README 的最佳实践），不要手写逐字段映射；含多态值对象也不例外——源和目标属性声明类型相同（都是抽象基类）时 Mapster 直接引用赋值，已实测（先例 `ModelProviderQueryHandler` / `ToolQueryHandler`）。需要回填的派生字段（如列表里要显示的标签名称）在 `Adapt` 之后单独赋值，跨表名称一次批量取回再填。
 - 新用例 → Application 定义 Command/Query、Validator 与 `[LocalEventHandler]` Handler，Contracts 仅保留对外 DTO；通过 `ILocalEventBus.PublishAsync` 执行，不增加转发 AppService
@@ -36,7 +36,7 @@
   | 查询请求（筛选字段多时才建） | `GetXxxListRequestDto` / `GetXxxPagedListRequestDto` | `PagedAndSortedResultRequest` |
 
   裸 `XxxDto` 禁止；Query 类名跟功能词（`GetXxxDetailQuery`）。**输出 DTO 只放消费方实际读到的字段**（改字段前逐个接口查前端手写代码读了什么，没读的干掉，列表不复用详情）；需要外发软删标记才 `FullAuditedEntityDto<long>`，只要 Id 的轻量选项用 `EntityDto<long>`；输入 Dto 与非实体结果 Dto 平铺。一类型一文件，文件名随类名。先例：`ToolPackageItemDto`（无 Readme / 分类 Id）/ `ToolPackageDetailDto`、`ToolItemDto`（参数只给 `ParameterCount`）/ `ToolDetailDto`、内嵌子实体 `AgentToolItemDto` / `ModelItemDto`（平铺）。分页：参数用 `PagedAndSortedResultRequest` 对象承载（端点 `[AsParameters]` 绑定，Query 形如 `GetTagPagedListQuery(string? Keyword, PagedAndSortedResultRequest Paging)`），少量筛选字段平铺、字段多时才建继承它的 `GetXxxPagedListRequestDto`；返回 `PagedResultDto<T>`，不自己造分页形状。
-- 新实体映射 → `EntityFrameworkCore/EntityConfigurations/`（按聚合域分组文件：Agent / Conversation / Memory / Model / Tool 五组，每组文件内逐实体一个 `IEntityTypeConfiguration<T>` 配置类；索引一律非唯一，理由见 `docs/adr/0001-非唯一索引与软删共存.md`。Agent 组是 `AgentEntity`（聚合根）→ `AgentTool`（子实体，单表承载整包 / 单个工具两种条目，ADR 0008）与 `AgentToolConfiguration`（子实体，Agent 对某个已绑定工具的参数取值，ADR 0008 修订节）的先例）
+- 新实体映射 → `EntityFrameworkCore/EntityConfigurations/`（按聚合域分组文件：当前是 Model / Tool 两组，每组文件内逐实体一个 `IEntityTypeConfiguration<T>` 配置类；索引一律非唯一——唯一约束与软删共存会误伤重建；JSON 列的值转换器统一走 `ValueConverters/JsonValueConverter.cs`，序列化选项走 `Domain.Shared/Json/JsonHelper`）。**DbContext 目前只声明四个实体（ModelProvider / ModelEntity / ToolPackage / Tool）的 DbSet**：框架只给有 DbSet 的实体注册默认仓储；Conversation 系实体仍在 Domain 里但**没有 DbSet、也没有 EF 配置**，重构会话模块时要一起补上（此前它们的 DbSet 让 EF 模型校验直接失败——`ChatRole` 等类型无法映射）。
 - 聚合内的一级子集合用通用仓储的预加载即可（见下方 DDD 编码约定）；只有先例确认通用仓储不够用时才写自定义仓储：接口 `Domain/Repositories/`，实现 `EntityFrameworkCore/Repositories/`
 
 ## DDD 编码约定
@@ -45,7 +45,7 @@
 
 - **主键**：一律 `long`，且数据库侧不自动生成——所有实体配置 `ValueGeneratedNever()`（ID 由应用侧生成，如雪花/程序赋值），不要改回数据库自增。
 - **审计字段**：聚合根继承 `FullAuditedAggregateRoot<long>`；非聚合根实体继承 `FullAuditedEntity<long>` 或实现 `IFullAuditedEntity<long>`。注意：部分实体（`User`、`Role`、`UserRole`）因继承 Identity 基类，审计字段是手动声明的（`CreatedAt/CreatedBy/UpdatedAt/UpdatedBy/IsDeleted`），保持这种写法。
-- **多租户**：业务实体一律实现 `IMultiTenant` 并带 `long TenantId` 属性。例外是平台级目录实体（现仅 `Tag`；模型是模型提供方聚合内的租户级子实体，见 `docs/adr/0007-模型提供方即连接模型为其子实体.md`）：它们全租户共享、不实现 `IMultiTenant`、不参与租户过滤；需要跨租户统计租户实体时用 `IDataFilter.Disable<IMultiTenant>()`，不要手写 `TenantId == ...`。
+- **多租户**：业务实体一律实现 `IMultiTenant` 并带 `long TenantId` 属性。例外是平台级目录实体：它们全租户共享、不实现 `IMultiTenant`、不参与租户过滤；需要跳租户统计租户实体时用 `IDataFilter.Disable<IMultiTenant>()`（命名空间 `Cike.Data.DataFilters`），不要手写 `TenantId == ...`。当前四个实体均为租户级；模型是模型提供方聚合内的租户级子实体。
 - **软删除**：通过 `IsDeleted` 实现（审计基类已含），查询侧依赖框架过滤，不写物理删除。
 - **关联表**：多对多关系（`UserRole`、`UserDepartment`、`DepartmentRole`）显式建模为实体，不用 EF 隐式多对多。
 - **枚举进 Domain.Shared**：实体属性引用的枚举一律放 `Domain.Shared/Enums/`，如 `PermissionType`、`SubjectType`。
@@ -55,7 +55,7 @@
 - **聚合内子实体可以多个并列，都随聚合根整体同步**：Agent 聚合同时有 `Tools`（绑定）与 `ToolConfigurations`（参数配置）两个一级子集合，各有自己的 `SyncXxx` 意图方法；配置校验里「工具必须在本次提交的绑定集内」这类跨两个子集合的规则放 Handler，不在聚合里查另一个集合的状态。先例 `AgentCommandHandler.ValidateAsync`。
 - **「必填参数是否有值」不在管理端校验**：允许先建 Agent 稍后配，前端行内标红 + 确认框放行，运行时按工具**当前**参数定义解析，缺值不挂载并提示；工具改了参数定义不做同步逻辑。
 - **Handler 的数据校验收敛为一个 `ValidateAsync`**：唯一性、引用存在等跨聚合校验写成一个私有 `ValidateAsync(...)`，创建 / 更新共用（`excludeId` 传 null 或自身 Id），不要拆成 `EnsureXxxAsync` 一串。同一张表上的多个判断合并为一次查询：`GetQueryable().Where(条件1 || 条件2).Select(x => new { 命中标志 })` 后用 `ToListAsync<TSelector>` 取回（标志写成 SQL 里的比较以沿用列的排序规则，不要拉回整行在内存里比）；不同表的再各查一次。先例：模型目录用例（已随 ADR 0007 删除）曾用这种写法；现存先例 `ModelProviderCommandHandler.ValidateAsync`（名称唯一与标签存在分属两张表，各查一次）。
-- **聚合边界按不变量划分，不按归属感划分**：两个实体之间没有必须事务一致的不变量，却一方有全局 Id、独立用例 / DTO / 接口、被直接指认，它就该是独立的聚合根（按 Id 引用被引用方，对方身上不保留它的集合导航），接口也随之独立（自己的端点类、顶层资源、单条详情）。判断依据见 `docs/adr/0006-接入点升为聚合根.md`（接入点本身已随 ADR 0007 删除，判据仍然有效）；反面教材是历史上的三层聚合 `ModelProvider → ModelProviderEndpoint → ModelProviderMapping`。真正的子实体写法：继承 `FullAuditedEntity<long>`（非聚合根），意图方法 `internal`（只有聚合根能改它）；工厂 `public`，由 Handler 构造后交给聚合根的意图方法——**不要为此在聚合根里捏一个输入类型**（如嵌套的 `record struct XxxInput` 参数包，2026-11-27 写过一次被用户打回：它不是领域概念，是应用层形状漏进领域层）；EF 用 `HasMany(集合).WithOne().HasForeignKey(外键).OnDelete(Cascade)`；用例侧把聚合根连同子集合加载（跟踪）后在聚合根上以意图方法同步子项；子项没有自己的用例 / 路由，随聚合根的请求整体提交。删除聚合根或移除子项前先把子集合加载跟踪，子实体才会跟着软删。子项之间的互不重复是聚合内部不变量，在聚合里断言、不查库——**前提是集合已加载**（只 `FindAsync` 聚合根时集合为空，不变量会漏判）。先例 `ModelProvider → ModelEntity`（模型随提供方的新建 / 更新请求整体同步，以名称为键）。
+- **聚合边界按不变量划分，不按归属感划分**：两个实体之间没有必须事务一致的不变量，却一方有全局 Id、独立用例 / DTO / 接口、被直接指认，它就该是独立的聚合根（按 Id 引用被引用方，对方身上不保留它的集合导航），接口也随之独立（自己的端点类、顶层资源、单条详情）。真正的子实体写法：继承 `FullAuditedEntity<long>`（非聚合根），意图方法 `internal`（只有聚合根能改它）；工厂 `public`，由 Handler 构造后交给聚合根的意图方法——**不要为此在聚合根里捏一个输入类型**（如嵌套的 `record struct XxxInput` 参数包，2026-11-27 写过一次被用户打回：它不是领域概念，是应用层形状漏进领域层）；EF 用 `HasMany(集合).WithOne().HasForeignKey(外键).OnDelete(Cascade)`；用例侧把聚合根连同子集合加载（跟踪）后在聚合根上以意图方法同步子项；子项没有自己的用例 / 路由，随聚合根的请求整体提交。删除聚合根或移除子项前先把子集合加载跟踪，子实体才会跟着软删。子项之间的互不重复是聚合内部不变量，在聚合里断言、不查库——**前提是集合已加载**（只 `FindAsync` 聚合根时集合为空，不变量会漏判）。先例 `ModelProvider → ModelEntity`（模型随提供方的新建 / 更新请求整体同步，以名称为键）。反面教材是把 `Tool`（有全局 Id、独立用例与接口）做成 `ToolPackage` 的子实体。
   **一级子集合的加载用通用仓储的预加载**：`WithDetails(x => x.Nav)` 返回带 `Include` 的 `IQueryable`，用 `ToListAsync(query, ct)` 物化（读侧先 `BeginAsNoTracking`；写侧要删子项时保持默认跟踪）。它只能表达一级导航——如果发现需要两级预加载，先回头重新评估聚合边界（多半是把独立聚合误做成了子实体），不要写自定义仓储去两级 `Include`，也不要靠「同一 DbContext 再查一次孙实体、靠 EF 关系修正挂回集合」这种隐式做法。先例 `ModelProviderCommandHandler.FindWithModelsAsync`。
 - **列表查询不加载聚合，列表用专门的 `XxxItemDto`**：列表在 Application 里按需做投影查询——`GetQueryable().Where(...).Select(x => new { 需要的列 })` 后 `ToListAsync<TSelector>`，全程 `BeginAsNoTracking`；跨表就分几次查再在内存里关联，不要把聚合连同全部子实体查回来再挑字段。列表行的字段 = 消费方实际读到的（界面要哪些给哪些），不要把带全部子实体的详情 `XxxDetailDto` 当列表行返回。投影（实体或匿名类型）→ 列表 DTO 同样走 `Adapt`，不要手写逐字段映射；派生字段（如参数个数）与跨表回填的字段在 `Adapt` 之后单独赋值，列表行不带实体 Id 以外无法回填的键时，按取回实体的顺序 `Zip` 一一对应。一级预加载只给单个聚合的读取与修改用。先例 `ModelProviderQueryHandler.GetListAsync` / `ToolQueryHandler.GetListAsync`。
 - **索引/长度**：实体映射中显式声明字符串 `HasMaxLength` 与 `HasIndex`，外键列（如 `UserId`、`DepartmentId`）单独建索引。

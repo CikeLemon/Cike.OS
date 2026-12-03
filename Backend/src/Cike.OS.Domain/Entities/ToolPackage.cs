@@ -15,4 +15,22 @@ public class ToolPackage : FullAuditedAggregateRoot<long>, IMultiTenant
     private ToolPackage()
     {
     }
+
+    public static ToolPackage Create(string code, string name, string description, string icon)
+    {
+        return new ToolPackage
+        {
+            Code = code,
+            Name = name,
+            Description = description,
+            Icon = icon,
+        };
+    }
+
+    public void Update(string name, string description, string icon)
+    {
+        Name = name;
+        Description = description;
+        Icon = icon;
+    }
 }

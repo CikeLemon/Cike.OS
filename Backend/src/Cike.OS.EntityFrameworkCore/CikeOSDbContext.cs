@@ -14,16 +14,6 @@ public class CikeOSDbContext : CikeDbContext<CikeOSDbContext>
 
     public virtual DbSet<ToolPackage> ToolPackages { get; set; }
 
-    public virtual DbSet<Conversation> Conversations { get; set; }
-
-    public virtual DbSet<ConversationMember> ConversationMembers { get; set; }
-
-    public virtual DbSet<ConversationFile> ConversationFiles { get; set; }
-
-    public virtual DbSet<ConversationMessage> ConversationMessages { get; set; }
-
-    public virtual DbSet<ConversationMessageEvent> ConversationMessageEvents { get; set; }
-
     public virtual DbSet<ModelEntity> Models { get; set; }
 
     public virtual DbSet<ModelProvider> ModelProviders { get; set; }
