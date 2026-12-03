@@ -12,8 +12,6 @@ public class ToolPackage : FullAuditedAggregateRoot<long>, IMultiTenant
 
     public string Icon { get; private set; } = string.Empty;
 
-    public ToolPackageStatus Status { get; private set; }
-
     private ToolPackage()
     {
     }
