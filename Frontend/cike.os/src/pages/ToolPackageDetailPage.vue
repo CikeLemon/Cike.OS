@@ -128,12 +128,17 @@ onMounted(() => {
       <Skeleton class="h-16 w-full" />
     </div>
     <template v-else-if="toolPackage">
-      <Button variant="ghost" size="sm" class="text-muted-foreground -ml-2 w-fit" @click="router.push('/tool-packages')">
-        <ArrowLeft />
-        返回工具包
-      </Button>
-
       <div class="flex items-start gap-3">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          class="text-muted-foreground mt-1 shrink-0"
+          title="返回工具包"
+          @click="router.push('/tool-packages')"
+        >
+          <ArrowLeft />
+          <span class="sr-only">返回工具包</span>
+        </Button>
         <ToolPackageIcon :name="toolPackage.icon" class="text-muted-foreground mt-1 size-6" />
         <div class="grid flex-1 gap-1">
           <div class="flex flex-wrap items-center gap-2">

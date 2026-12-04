@@ -104,12 +104,17 @@ onMounted(load)
       <Skeleton class="h-16 w-full" />
     </div>
     <template v-else-if="detail">
-      <Button variant="ghost" size="sm" class="text-muted-foreground -ml-2 w-fit" @click="router.push('/user-tools')">
-        <ArrowLeft />
-        返回我的工具
-      </Button>
-
       <div class="flex items-start gap-3">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          class="text-muted-foreground mt-1 shrink-0"
+          title="返回我的工具"
+          @click="router.push('/user-tools')"
+        >
+          <ArrowLeft />
+          <span class="sr-only">返回我的工具</span>
+        </Button>
         <ToolPackageIcon :name="detail.icon" class="text-muted-foreground mt-1 size-6" />
         <div class="grid min-w-0 flex-1 gap-1">
           <div class="flex min-w-0 flex-wrap items-center gap-2">

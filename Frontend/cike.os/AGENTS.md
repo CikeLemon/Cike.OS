@@ -114,6 +114,7 @@ if (error) toast.error(getErrorMessage(error))
 - **shadcn-vue `Slider` 的 `v-model` 是 `number[]`**：业务层用计算属性 / `toSliderValue` 互转单值，不要把数组漏进表单状态；「未设置」用数字框为空表达、滑块停在最小值，**不要用 `disabled` 表达未设置**（否则没法从空状态拖起来）；拖动写入的值用 `toFixed(1)` 归一，`Math.round(x/0.1)*0.1` 会得到 0.30000000000000004；reka 的单值滑块 thumb 没有 `aria-label`，`ui/slider/Slider.vue` 生成物已加一个 `ariaLabel` 透传（唯一的生成物微调），业务层传 `:aria-label="字段名"`。
 - **flex 行里要截断的子项必须带 `min-w-0`**：flex item 默认 `min-width: auto`，不加 `min-w-0` 时 `truncate` 不生效，长文本会把整行撑破、把右侧动作挤出容器。一行里有多个可截断元素时要定收缩优先级：主名称 `min-w-0 truncate` 先让位，次要标识（编码）`shrink-0 max-w-[10rem] truncate` 限宽自截，右侧动作组 `ml-auto shrink-0` 永不收缩（先例 `user-tools/UserToolRow.vue`）；被截断的元素挂 `:title` 原文供 hover 查看。
 - **确认框的「待操作对象」不要兼作 busy 标志**（2026-12-03 走查抓到）：列表行按钮的 `:disabled` 如果绑「当前待删除/待卸载的那一项」，点「取消」关掉确认框后该标志不会复位（取消走的是 `v-model:open`，不进确认回调），按钮会永久置灰、必须刷新页面。busy 只绑「请求中」标志，需要区分是哪一行就写 `loading && target?.id === item.id`（先例 `UserToolsPage.vue`）。
+- **详情页的返回入口放标题行最左**（2026-12-04 用户点名两次：返回不放右边，也不单独占一行）：`variant="ghost" size="icon-sm"` + `text-muted-foreground mt-1 shrink-0` + 原生 `title` 与 `sr-only` 文案，作为头部 `flex items-start gap-3` 的第一个子项（`mt-1` 与标题第一行对齐），其后才是包图标与标题块；头部右侧只放动作按钮（卸载 / 新建工具）。先例 `UserToolPackageDetailPage.vue` / `ToolPackageDetailPage.vue`。
 
 ## 配色约束（zinc 中性色板）
 
