@@ -246,6 +246,35 @@ public class ToolHttpTests(ServiceOpenTestHost host) : IClassFixture<ServiceOpen
     }
 
     [Fact]
+    public async Task Update_SkillWithEscapingDirectory_Returns400()
+    {
+        var client = await host.CreateClientAsync();
+        var packageId = await CreatePackageAsync(client, "escape-pkg");
+        var uploaded = await UploadAsync(client, packageId, "escape-tool", Zip(("SKILL.md", "# x")));
+        var directory = (await uploaded.Content.ReadFromJsonAsync<SkillPackageUploadResultDto>())!.Directory;
+        var created = await client.PostAsJsonAsync(BaseUrl, new CreateToolDto
+        {
+            ToolPackageId = long.Parse(packageId),
+            Code = "escape-tool",
+            Name = "目录逃逸",
+            Type = ToolType.Skill,
+            Setting = new SkillToolSetting { Directory = directory },
+        });
+        var id = (await created.Content.ReadFromJsonAsync<string>())!;
+
+        var escaping = "skills/0/escape-pkg/../../escape-out";
+        var response = await client.PutAsJsonAsync($"{BaseUrl}/{id}", new UpdateToolDto
+        {
+            Type = ToolType.Skill,
+            Name = "目录逃逸",
+            Setting = new SkillToolSetting { Directory = escaping },
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("技能目录不合法", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task Upload_InvalidZip_Returns400()
     {
         var client = await host.CreateClientAsync();

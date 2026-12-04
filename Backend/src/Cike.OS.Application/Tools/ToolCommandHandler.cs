@@ -6,6 +6,7 @@ namespace Cike.OS.Application.Tools;
 public class ToolCommandHandler(
     IRepository<Tool, long> tools,
     IReadOnlyRepository<ToolPackage, long> toolPackages,
+    IRepository<UserTool, long> userTools,
     ISkillPackageStorage skillPackageStorage,
     ICurrentTenant currentTenant)
 {
@@ -48,6 +49,9 @@ public class ToolCommandHandler(
     {
         var tool = await tools.GetAsync(command.Id, ct);
         await tools.DeleteAsync(tool, cancellationToken: ct);
+
+        // 工具没了，各用户对它的启用状态与参数值一并软删（spec 0002：不阻止删除）。
+        await userTools.ExecuteDeleteAsync(x => x.ToolId == command.Id, ct);
 
         if (tool.SkillPackageDirectory is not null)
         {

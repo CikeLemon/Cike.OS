@@ -128,6 +128,11 @@ onMounted(() => {
       <Skeleton class="h-16 w-full" />
     </div>
     <template v-else-if="toolPackage">
+      <Button variant="ghost" size="sm" class="text-muted-foreground -ml-2 w-fit" @click="router.push('/tool-packages')">
+        <ArrowLeft />
+        返回工具包
+      </Button>
+
       <div class="flex items-start gap-3">
         <ToolPackageIcon :name="toolPackage.icon" class="text-muted-foreground mt-1 size-6" />
         <div class="grid flex-1 gap-1">
@@ -137,10 +142,6 @@ onMounted(() => {
           </div>
           <p class="text-muted-foreground text-sm">{{ toolPackage.description || '暂无描述' }}</p>
         </div>
-        <Button variant="outline" size="sm" @click="router.push('/tool-packages')">
-          <ArrowLeft />
-          返回列表
-        </Button>
       </div>
 
       <div class="flex items-center justify-between">

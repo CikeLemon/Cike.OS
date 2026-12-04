@@ -4,7 +4,7 @@ namespace Cike.OS.Service.Open;
 
 /// <summary>
 /// 开发环境的当前用户：主服务在 Development 下不要求认证、也没有配置 JWT，<see cref="ICurrentUser"/> 读不到任何 Claims；
-/// 用户工具配置按「当前用户」隔离，没有用户 Id 就无法使用。这里给一个固定的开发用户，只在 Development 下替换注册。
+/// 「我的工具」按当前用户隔离，没有用户 Id 就无法使用。这里给一个固定的开发用户，只在 Development 下替换注册。
 /// </summary>
 public class DevelopmentCurrentUser : ICurrentUser
 {

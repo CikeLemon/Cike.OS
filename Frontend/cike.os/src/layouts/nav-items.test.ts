@@ -22,11 +22,12 @@ describe('deriveNavItems', () => {
     ])
   })
 
-  it('真实路由表推导出两个模块，每个都带图标，详情页不进侧栏', () => {
+  it('真实路由表推导出三个模块，每个都带图标，详情页不进侧栏', () => {
     const items = deriveNavItems(pageRoutes)
 
     expect(items.map(({ label, path }) => ({ label, path }))).toEqual([
       { label: '模型提供方', path: '/model-providers' },
+      { label: '我的工具', path: '/user-tools' },
       { label: '工具包', path: '/tool-packages' },
     ])
     expect(items.every(item => item.icon != null)).toBe(true)

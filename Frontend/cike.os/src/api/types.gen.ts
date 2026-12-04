@@ -35,6 +35,19 @@ export type CreateToolPackageDto = {
     icon?: string | null;
 };
 
+export type EnabledToolItemDto = {
+    toolId?: string;
+    code?: string | null;
+    name?: string | null;
+    type?: ToolType;
+    description?: string | null;
+    setting?: SkillToolSetting | HttpMcpToolSetting | StdioMcpToolSetting | null;
+    parameters?: Array<ToolParameterDefinition> | null;
+    values?: {
+        [key: string]: string;
+    } | null;
+};
+
 export type HttpMcpToolSetting = Omit<ToolSetting, 'type'> & {
     name?: string | null;
     endpoint?: string | null;
@@ -53,6 +66,51 @@ export type HttpMcpToolSetting = Omit<ToolSetting, 'type'> & {
  * {"AutoDetect":0, "StreamableHttp":1, "Sse":2}
  */
 export type HttpTransportMode = 0 | 1 | 2;
+
+export type InstallUserToolPackageDto = {
+    toolPackageId?: string;
+    tools?: Array<InstallUserToolValuesDto> | null;
+};
+
+export type InstallUserToolValuesDto = {
+    toolId?: string;
+    values?: {
+        [key: string]: string;
+    } | null;
+};
+
+export type InstallableToolItemDto = {
+    toolId?: string;
+    code?: string | null;
+    name?: string | null;
+    type?: ToolType;
+    description?: string | null;
+    parameters?: Array<ToolParameterDefinition> | null;
+};
+
+export type InstallableToolPackageDetailDto = {
+    toolPackageId?: string;
+    icon?: string | null;
+    code?: string | null;
+    name?: string | null;
+    description?: string | null;
+    toolCount?: number;
+    tools?: Array<InstallableToolItemDto> | null;
+};
+
+export type InstallableToolPackageItemDto = {
+    toolPackageId?: string;
+    icon?: string | null;
+    code?: string | null;
+    name?: string | null;
+    description?: string | null;
+    toolCount?: number;
+};
+
+export type InstallableToolPackageItemDtoPagedResultDto = {
+    total?: string;
+    items?: Array<InstallableToolPackageItemDto> | null;
+};
 
 export type ModelItemDto = {
     name?: string | null;
@@ -243,6 +301,60 @@ export type UpdateToolPackageDto = {
     name?: string | null;
     description?: string | null;
     icon?: string | null;
+};
+
+export type UpdateUserToolDto = {
+    enabled?: boolean;
+    values?: {
+        [key: string]: string;
+    } | null;
+};
+
+export type UserToolItemDto = {
+    toolId?: string;
+    code?: string | null;
+    name?: string | null;
+    type?: ToolType;
+    description?: string | null;
+    enabled?: boolean;
+    parameters?: Array<ToolParameterDefinition> | null;
+    values?: {
+        [key: string]: string;
+    } | null;
+};
+
+export type UserToolPackageDetailDto = {
+    id?: string;
+    createdAt?: string;
+    createdBy?: string;
+    updatedAt?: string;
+    updatedBy?: string;
+    toolPackageId?: string;
+    icon?: string | null;
+    code?: string | null;
+    name?: string | null;
+    description?: string | null;
+    tools?: Array<UserToolItemDto> | null;
+};
+
+export type UserToolPackageItemDto = {
+    id?: string;
+    createdAt?: string;
+    createdBy?: string;
+    updatedAt?: string;
+    updatedBy?: string;
+    toolPackageId?: string;
+    icon?: string | null;
+    code?: string | null;
+    name?: string | null;
+    description?: string | null;
+    toolCount?: number;
+    enabledCount?: number;
+};
+
+export type UserToolPackageItemDtoPagedResultDto = {
+    total?: string;
+    items?: Array<UserToolPackageItemDto> | null;
 };
 
 export type GetData = {
@@ -577,3 +689,159 @@ export type PostApiV1ToolsUploadSkillPackageResponses = {
 };
 
 export type PostApiV1ToolsUploadSkillPackageResponse = PostApiV1ToolsUploadSkillPackageResponses[keyof PostApiV1ToolsUploadSkillPackageResponses];
+
+export type GetApiV1UserToolPackagesPagedListData = {
+    body?: never;
+    path?: never;
+    query: {
+        keyword?: string;
+        Page: number;
+        PageSize: number;
+        Sorting?: string;
+    };
+    url: '/api/v1/UserToolPackages/PagedList';
+};
+
+export type GetApiV1UserToolPackagesPagedListResponses = {
+    /**
+     * OK
+     */
+    200: UserToolPackageItemDtoPagedResultDto;
+};
+
+export type GetApiV1UserToolPackagesPagedListResponse = GetApiV1UserToolPackagesPagedListResponses[keyof GetApiV1UserToolPackagesPagedListResponses];
+
+export type DeleteApiV1UserToolPackagesByIdData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/UserToolPackages/{id}';
+};
+
+export type DeleteApiV1UserToolPackagesByIdResponses = {
+    /**
+     * OK
+     */
+    200: unknown;
+};
+
+export type GetApiV1UserToolPackagesByIdData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/UserToolPackages/{id}';
+};
+
+export type GetApiV1UserToolPackagesByIdErrors = {
+    /**
+     * Not Found
+     */
+    404: unknown;
+};
+
+export type GetApiV1UserToolPackagesByIdResponses = {
+    /**
+     * OK
+     */
+    200: UserToolPackageDetailDto;
+};
+
+export type GetApiV1UserToolPackagesByIdResponse = GetApiV1UserToolPackagesByIdResponses[keyof GetApiV1UserToolPackagesByIdResponses];
+
+export type GetApiV1UserToolPackagesInstallablePagedListData = {
+    body?: never;
+    path?: never;
+    query: {
+        keyword?: string;
+        Page: number;
+        PageSize: number;
+        Sorting?: string;
+    };
+    url: '/api/v1/UserToolPackages/InstallablePagedList';
+};
+
+export type GetApiV1UserToolPackagesInstallablePagedListResponses = {
+    /**
+     * OK
+     */
+    200: InstallableToolPackageItemDtoPagedResultDto;
+};
+
+export type GetApiV1UserToolPackagesInstallablePagedListResponse = GetApiV1UserToolPackagesInstallablePagedListResponses[keyof GetApiV1UserToolPackagesInstallablePagedListResponses];
+
+export type GetApiV1UserToolPackagesInstallableDetailData = {
+    body?: never;
+    path?: never;
+    query: {
+        toolPackageId: string;
+    };
+    url: '/api/v1/UserToolPackages/InstallableDetail';
+};
+
+export type GetApiV1UserToolPackagesInstallableDetailErrors = {
+    /**
+     * Not Found
+     */
+    404: unknown;
+};
+
+export type GetApiV1UserToolPackagesInstallableDetailResponses = {
+    /**
+     * OK
+     */
+    200: InstallableToolPackageDetailDto;
+};
+
+export type GetApiV1UserToolPackagesInstallableDetailResponse = GetApiV1UserToolPackagesInstallableDetailResponses[keyof GetApiV1UserToolPackagesInstallableDetailResponses];
+
+export type PostApiV1UserToolPackagesInstallData = {
+    body: InstallUserToolPackageDto;
+    path?: never;
+    query?: never;
+    url: '/api/v1/UserToolPackages/Install';
+};
+
+export type PostApiV1UserToolPackagesInstallResponses = {
+    /**
+     * OK
+     */
+    200: string;
+};
+
+export type PostApiV1UserToolPackagesInstallResponse = PostApiV1UserToolPackagesInstallResponses[keyof PostApiV1UserToolPackagesInstallResponses];
+
+export type PutApiV1UserToolsByIdData = {
+    body: UpdateUserToolDto;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/UserTools/{id}';
+};
+
+export type PutApiV1UserToolsByIdResponses = {
+    /**
+     * OK
+     */
+    200: unknown;
+};
+
+export type GetApiV1UserToolsEnabledListData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/UserTools/EnabledList';
+};
+
+export type GetApiV1UserToolsEnabledListResponses = {
+    /**
+     * OK
+     */
+    200: Array<EnabledToolItemDto>;
+};
+
+export type GetApiV1UserToolsEnabledListResponse = GetApiV1UserToolsEnabledListResponses[keyof GetApiV1UserToolsEnabledListResponses];

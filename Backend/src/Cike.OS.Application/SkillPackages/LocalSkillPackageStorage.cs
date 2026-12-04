@@ -22,6 +22,7 @@ public class LocalSkillPackageStorage(IOptions<SkillStorageOptions> options) : I
 
         var staging = Path.Combine(settings.RootPath, StagingFolder, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(staging);
+        var written = 0L;
 
         try
         {
@@ -51,7 +52,18 @@ public class LocalSkillPackageStorage(IOptions<SkillStorageOptions> options) : I
                     Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
                     await using var target = File.Create(destination);
                     await using var source = entry.Open();
-                    await source.CopyToAsync(target, ct);
+                    var buffer = new byte[81920];
+                    int read;
+                    while ((read = await source.ReadAsync(buffer, ct)) > 0)
+                    {
+                        written += read;
+                        if (written > settings.MaxExpandedBytes)
+                        {
+                            throw new UserFriendlyException($"技能压缩包解压后不能超过 {settings.MaxExpandedBytes / 1024 / 1024} MB。");
+                        }
+
+                        await target.WriteAsync(buffer.AsMemory(0, read), ct);
+                    }
                 }
 
                 var contentRoot = ResolveContentRoot(staging);
@@ -84,13 +96,24 @@ public class LocalSkillPackageStorage(IOptions<SkillStorageOptions> options) : I
 
     public Task DeleteAsync(string directory, CancellationToken ct = default)
     {
-        var parts = directory.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length == 0 || parts[0] != options.Value.RootName)
+        if (!SkillDirectoryRules.IsValid(directory))
+        {
+            throw new UserFriendlyException("技能目录格式不合法。");
+        }
+
+        var root = Path.GetFullPath(options.Value.RootPath);
+        var segments = directory.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segments[0] != options.Value.RootName)
         {
             throw new UserFriendlyException("技能目录不在存储根目录下。");
         }
 
-        var physical = Path.Combine(parts.Skip(1).Prepend(options.Value.RootPath).ToArray());
+        var physical = Path.GetFullPath(Path.Combine(segments.Skip(1).Prepend(root).ToArray()));
+        if (!physical.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+        {
+            throw new UserFriendlyException("技能目录不在存储根目录下。");
+        }
+
         if (Directory.Exists(physical))
         {
             Directory.Delete(physical, true);

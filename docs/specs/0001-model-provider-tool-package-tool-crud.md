@@ -153,7 +153,7 @@
 
 ## 实施结果（2026-12-03，未提交待 review）
 
-后端 `dotnet build` 0 新增警告、`dotnet test` 22/22；前端 `vue-tsc` 0 错、`pnpm build` 通过、vitest 12/12；浏览器走查两轮（第二轮 17 项全过）。迁移 `20261203084548_Initial` 已应用到 dev MySQL。
+后端 `dotnet build` 0 新增警告、`dotnet test` 23/23；前端 `vue-tsc` 0 错、`pnpm build` 通过、vitest 12/12；浏览器走查两轮（第二轮 17 项全过）；CodeReview 子代理：1 条必须修（技能目录逃逸删除）+ 2 条建议修（解压炸弹、工具包编码校验）全部已修并补测试。迁移 `20261203084548_Initial` 已应用到 dev MySQL。
 
 ### 与本 spec 的偏离
 
@@ -167,6 +167,8 @@
 8. **校验红字实时计算**：三个表单统一 `errors = computed(showErrors ? validate(form) : {})` + 服务端 ProblemDetails 的 `errors` 合并，改对了红字立即消失（走查第一轮抓到「删掉空模型行后红字还在」）。
 9. **ApiKey 明文回显**：走查第一轮发现实现误用 `type="password"`，已按 Q17 的裁决改为明文输入框。
 10. 新增共享组件 `FormField`（标签 + 控件 + 红字/提示）、`TextInput` / `TextAreaInput`（把 shadcn 的 `string | number` 模型收窄成 `string`）；`IconPicker` 图标候选表在 `lib/package-icons.ts`（32 个 lucide 图标）。
+11. **`UpdateToolDto` 保留 `Type` 字段**（spec 写的是「不含 Type」）：校验器需要它才能判「Setting 子类型与类型一致」，Handler 再用 `dto.Type != tool.Type` 拦下真正的修改（400「工具类型不可修改」）；前端编辑态类型只读、原值回传。
+12. **CodeReview 后补的两处硬化**（安全，非假想防御）：① `SkillToolSetting.Directory` 由请求体传入，原先只校验非空，`skills/0/pkg/../../x` 这类值入库后会在删目录时逃逸出存储根 → 新增 `SkillDirectoryRules.IsValid`（四段以上、不含 `.` / `..` / 非法文件名字符），Validator 与 `DeleteAsync` 各用一次，`DeleteAsync` 再断言解析后的物理路径仍在根目录下；② 解压上限改为按**实际写盘字节数**截断，不再只信 zip 元数据声明的 `Length`（解压炸弹）。工具包编码创建时也走 `ToolCodeRules.IsValid`，与工具编码一致。
 
 ### 已知项
 

@@ -1,6 +1,6 @@
 import type { Component } from 'vue'
 import type { RouteRecordRaw } from 'vue-router'
-import { Package, Server } from '@lucide/vue'
+import { Blocks, Package, Server } from '@lucide/vue'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -21,6 +21,16 @@ const pageRoutes: RouteRecordRaw[] = [
     path: '/model-providers',
     component: () => import('@/pages/ModelProvidersPage.vue'),
     meta: { title: '模型提供方', nav: true, icon: Server },
+  },
+  {
+    path: '/user-tools',
+    component: () => import('@/pages/UserToolsPage.vue'),
+    meta: { title: '我的工具', nav: true, icon: Blocks },
+  },
+  {
+    path: '/user-tools/:id',
+    component: () => import('@/pages/UserToolPackageDetailPage.vue'),
+    meta: { title: '已安装工具包' },
   },
   {
     path: '/tool-packages',

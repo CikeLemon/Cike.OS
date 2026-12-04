@@ -21,7 +21,7 @@ pnpm dev              # 开发服务器（Vite，默认 http://localhost:5173）
 pnpm build            # 类型检查 + 生产构建（vue-tsc -b && vite build）
 pnpm preview          # 预览构建产物
 pnpm exec vue-tsc -b  # 只跑类型检查（不构建）
-pnpm test              # vitest：只跑抽出的纯函数接缝（nav-items 推导、工具 / 模型提供方 / 标签 / Agent 表单校验与请求体（含工具配置的生效过滤与缺必填判定）、模型条目的加入 / 替换 / 移除、过滤 / 格式化）
+pnpm test            # vitest：只跑抽出的纯函数接缝（nav-items 推导、工具 / 模型提供方表单校验与请求体、我的工具的参数表单 / 必填判定 / 启用筛选）
 
 pnpm gen:api           # 从后端 swagger 重新生成 API 层（配置见 openapi-ts.config.ts；来源按 .env.[mode] 解析，见下）
 # 按环境生成：OPENAPI_MODE=production pnpm gen:api（从生产 swagger 生成）或 OPENAPI_INPUT=https://.../swagger/v1/swagger.json pnpm gen:api
@@ -41,7 +41,7 @@ src/
 │                       #   client.gen.ts（`client` 实例，从 '@/api/client.gen' 导入）
 ├─ components/          # 业务组件（自己写）
 │  ├─ shared/           # 跨模块复用的业务包装（DeleteConfirmDialog、ListPagination、FormField、TextInput、TextAreaInput）
-│  ├─ tool-packages/ tools/ model-providers/   # 按模块分目录；*.test.ts 旁边放纯函数测试
+│  ├─ tool-packages/ tools/ model-providers/ user-tools/   # 按模块分目录；*.test.ts 旁边放纯函数测试
 │  └─ ui/               # shadcn-vue 生成物——勿手改，见专节
 ├─ lib/
 │  ├─ errors.ts         # getErrorMessage / getErrorDetails：从生成 client 的失败结果提取中文文案与 ProblemDetails 的 errors 字典（字串 / errors / title / 404 / 5xx）
@@ -112,6 +112,8 @@ if (error) toast.error(getErrorMessage(error))
 - **校验红字实时算，不要存快照**（2026-12-03 走查抓到「改对了红字还在」）：`const errors = computed(() => showErrors.value ? validateForm(form) : {})`，`showErrors` 在首次点「保存」时置 true、弹窗打开时重置；服务端返回的 ProblemDetails `errors` 字典另存一份 `serverErrors` 合并进同一个 computed。
 - **shadcn-vue `Stepper` 生成物的三个坑**：① `StepperSeparator` 自身没有高度，业务层必须传 `h-px`（可加 `absolute top-5 left-[calc(50%+20px)] w-[calc(100%-40px)]` 画在两个序号之间），否则分隔线高度 0 不可见；② 未到达的步只有序号减淡，标题要自己加 `group-data-[disabled]:text-muted-foreground`；③ reka 的 `linear` 默认 true，不关掉就不能从 ① 直接点 ③。
 - **shadcn-vue `Slider` 的 `v-model` 是 `number[]`**：业务层用计算属性 / `toSliderValue` 互转单值，不要把数组漏进表单状态；「未设置」用数字框为空表达、滑块停在最小值，**不要用 `disabled` 表达未设置**（否则没法从空状态拖起来）；拖动写入的值用 `toFixed(1)` 归一，`Math.round(x/0.1)*0.1` 会得到 0.30000000000000004；reka 的单值滑块 thumb 没有 `aria-label`，`ui/slider/Slider.vue` 生成物已加一个 `ariaLabel` 透传（唯一的生成物微调），业务层传 `:aria-label="字段名"`。
+- **flex 行里要截断的子项必须带 `min-w-0`**：flex item 默认 `min-width: auto`，不加 `min-w-0` 时 `truncate` 不生效，长文本会把整行撑破、把右侧动作挤出容器。一行里有多个可截断元素时要定收缩优先级：主名称 `min-w-0 truncate` 先让位，次要标识（编码）`shrink-0 max-w-[10rem] truncate` 限宽自截，右侧动作组 `ml-auto shrink-0` 永不收缩（先例 `user-tools/UserToolRow.vue`）；被截断的元素挂 `:title` 原文供 hover 查看。
+- **确认框的「待操作对象」不要兼作 busy 标志**（2026-12-03 走查抓到）：列表行按钮的 `:disabled` 如果绑「当前待删除/待卸载的那一项」，点「取消」关掉确认框后该标志不会复位（取消走的是 `v-model:open`，不进确认回调），按钮会永久置灰、必须刷新页面。busy 只绑「请求中」标志，需要区分是哪一行就写 `loading && target?.id === item.id`（先例 `UserToolsPage.vue`）。
 
 ## 配色约束（zinc 中性色板）
 

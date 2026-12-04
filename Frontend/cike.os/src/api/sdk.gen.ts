@@ -2,7 +2,7 @@
 
 import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { DeleteApiV1ModelProvidersByIdData, DeleteApiV1ModelProvidersByIdResponses, DeleteApiV1ToolPackagesByIdData, DeleteApiV1ToolPackagesByIdResponses, DeleteApiV1ToolsByIdData, DeleteApiV1ToolsByIdResponses, GetApiV1ModelProvidersByIdData, GetApiV1ModelProvidersByIdErrors, GetApiV1ModelProvidersByIdResponses, GetApiV1ModelProvidersPagedListData, GetApiV1ModelProvidersPagedListResponses, GetApiV1ToolPackagesByIdData, GetApiV1ToolPackagesByIdErrors, GetApiV1ToolPackagesByIdResponses, GetApiV1ToolPackagesPagedListData, GetApiV1ToolPackagesPagedListResponses, GetApiV1ToolsByIdData, GetApiV1ToolsByIdErrors, GetApiV1ToolsByIdResponses, GetApiV1ToolsListData, GetApiV1ToolsListResponses, GetData, GetResponses, PostApiV1ModelProvidersData, PostApiV1ModelProvidersPullModelsData, PostApiV1ModelProvidersPullModelsResponses, PostApiV1ModelProvidersResponses, PostApiV1ToolPackagesData, PostApiV1ToolPackagesResponses, PostApiV1ToolsData, PostApiV1ToolsResponses, PostApiV1ToolsUploadSkillPackageData, PostApiV1ToolsUploadSkillPackageResponses, PutApiV1ModelProvidersByIdData, PutApiV1ModelProvidersByIdResponses, PutApiV1ToolPackagesByIdData, PutApiV1ToolPackagesByIdResponses, PutApiV1ToolsByIdData, PutApiV1ToolsByIdResponses } from './types.gen';
+import type { DeleteApiV1ModelProvidersByIdData, DeleteApiV1ModelProvidersByIdResponses, DeleteApiV1ToolPackagesByIdData, DeleteApiV1ToolPackagesByIdResponses, DeleteApiV1ToolsByIdData, DeleteApiV1ToolsByIdResponses, DeleteApiV1UserToolPackagesByIdData, DeleteApiV1UserToolPackagesByIdResponses, GetApiV1ModelProvidersByIdData, GetApiV1ModelProvidersByIdErrors, GetApiV1ModelProvidersByIdResponses, GetApiV1ModelProvidersPagedListData, GetApiV1ModelProvidersPagedListResponses, GetApiV1ToolPackagesByIdData, GetApiV1ToolPackagesByIdErrors, GetApiV1ToolPackagesByIdResponses, GetApiV1ToolPackagesPagedListData, GetApiV1ToolPackagesPagedListResponses, GetApiV1ToolsByIdData, GetApiV1ToolsByIdErrors, GetApiV1ToolsByIdResponses, GetApiV1ToolsListData, GetApiV1ToolsListResponses, GetApiV1UserToolPackagesByIdData, GetApiV1UserToolPackagesByIdErrors, GetApiV1UserToolPackagesByIdResponses, GetApiV1UserToolPackagesInstallableDetailData, GetApiV1UserToolPackagesInstallableDetailErrors, GetApiV1UserToolPackagesInstallableDetailResponses, GetApiV1UserToolPackagesInstallablePagedListData, GetApiV1UserToolPackagesInstallablePagedListResponses, GetApiV1UserToolPackagesPagedListData, GetApiV1UserToolPackagesPagedListResponses, GetApiV1UserToolsEnabledListData, GetApiV1UserToolsEnabledListResponses, GetData, GetResponses, PostApiV1ModelProvidersData, PostApiV1ModelProvidersPullModelsData, PostApiV1ModelProvidersPullModelsResponses, PostApiV1ModelProvidersResponses, PostApiV1ToolPackagesData, PostApiV1ToolPackagesResponses, PostApiV1ToolsData, PostApiV1ToolsResponses, PostApiV1ToolsUploadSkillPackageData, PostApiV1ToolsUploadSkillPackageResponses, PostApiV1UserToolPackagesInstallData, PostApiV1UserToolPackagesInstallResponses, PutApiV1ModelProvidersByIdData, PutApiV1ModelProvidersByIdResponses, PutApiV1ToolPackagesByIdData, PutApiV1ToolPackagesByIdResponses, PutApiV1ToolsByIdData, PutApiV1ToolsByIdResponses, PutApiV1UserToolsByIdData, PutApiV1UserToolsByIdResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -157,4 +157,60 @@ export const postApiV1ToolsUploadSkillPackage = <ThrowOnError extends boolean = 
         'Content-Type': null,
         ...options.headers
     }
+});
+
+export const getApiV1UserToolPackagesPagedList = <ThrowOnError extends boolean = false>(options: Options<GetApiV1UserToolPackagesPagedListData, ThrowOnError>): RequestResult<GetApiV1UserToolPackagesPagedListResponses, unknown, ThrowOnError> => (options.client ?? client).get<GetApiV1UserToolPackagesPagedListResponses, unknown, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/UserToolPackages/PagedList',
+    ...options
+});
+
+export const deleteApiV1UserToolPackagesById = <ThrowOnError extends boolean = false>(options: Options<DeleteApiV1UserToolPackagesByIdData, ThrowOnError>): RequestResult<DeleteApiV1UserToolPackagesByIdResponses, unknown, ThrowOnError> => (options.client ?? client).delete<DeleteApiV1UserToolPackagesByIdResponses, unknown, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/UserToolPackages/{id}',
+    ...options
+});
+
+export const getApiV1UserToolPackagesById = <ThrowOnError extends boolean = false>(options: Options<GetApiV1UserToolPackagesByIdData, ThrowOnError>): RequestResult<GetApiV1UserToolPackagesByIdResponses, GetApiV1UserToolPackagesByIdErrors, ThrowOnError> => (options.client ?? client).get<GetApiV1UserToolPackagesByIdResponses, GetApiV1UserToolPackagesByIdErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/UserToolPackages/{id}',
+    ...options
+});
+
+export const getApiV1UserToolPackagesInstallablePagedList = <ThrowOnError extends boolean = false>(options: Options<GetApiV1UserToolPackagesInstallablePagedListData, ThrowOnError>): RequestResult<GetApiV1UserToolPackagesInstallablePagedListResponses, unknown, ThrowOnError> => (options.client ?? client).get<GetApiV1UserToolPackagesInstallablePagedListResponses, unknown, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/UserToolPackages/InstallablePagedList',
+    ...options
+});
+
+export const getApiV1UserToolPackagesInstallableDetail = <ThrowOnError extends boolean = false>(options: Options<GetApiV1UserToolPackagesInstallableDetailData, ThrowOnError>): RequestResult<GetApiV1UserToolPackagesInstallableDetailResponses, GetApiV1UserToolPackagesInstallableDetailErrors, ThrowOnError> => (options.client ?? client).get<GetApiV1UserToolPackagesInstallableDetailResponses, GetApiV1UserToolPackagesInstallableDetailErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/UserToolPackages/InstallableDetail',
+    ...options
+});
+
+export const postApiV1UserToolPackagesInstall = <ThrowOnError extends boolean = false>(options: Options<PostApiV1UserToolPackagesInstallData, ThrowOnError>): RequestResult<PostApiV1UserToolPackagesInstallResponses, unknown, ThrowOnError> => (options.client ?? client).post<PostApiV1UserToolPackagesInstallResponses, unknown, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/UserToolPackages/Install',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const putApiV1UserToolsById = <ThrowOnError extends boolean = false>(options: Options<PutApiV1UserToolsByIdData, ThrowOnError>): RequestResult<PutApiV1UserToolsByIdResponses, unknown, ThrowOnError> => (options.client ?? client).put<PutApiV1UserToolsByIdResponses, unknown, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/UserTools/{id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const getApiV1UserToolsEnabledList = <ThrowOnError extends boolean = false>(options?: Options<GetApiV1UserToolsEnabledListData, ThrowOnError>): RequestResult<GetApiV1UserToolsEnabledListResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetApiV1UserToolsEnabledListResponses, unknown, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/UserTools/EnabledList',
+    ...options
 });

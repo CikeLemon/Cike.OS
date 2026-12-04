@@ -18,6 +18,10 @@ public class CikeOSDbContext : CikeDbContext<CikeOSDbContext>
 
     public virtual DbSet<ModelProvider> ModelProviders { get; set; }
 
+    public virtual DbSet<UserToolPackage> UserToolPackages { get; set; }
+
+    public virtual DbSet<UserTool> UserTools { get; set; }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);

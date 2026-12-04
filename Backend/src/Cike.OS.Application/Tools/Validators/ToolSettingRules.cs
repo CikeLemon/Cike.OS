@@ -1,4 +1,4 @@
-using System.Linq.Expressions;
+using Cike.OS.Application.SkillPackages;
 
 namespace Cike.OS.Application.Tools.Validators;
 
@@ -12,9 +12,9 @@ public static class ToolSettingRules
         validator.RuleFor(setting).Must(x => x is SkillToolSetting)
             .When(x => typeOf(x) == ToolType.Skill)
             .WithMessage("工具设置与所选类型不一致。");
-        validator.RuleFor(setting).Must(x => x is not SkillToolSetting s || !string.IsNullOrWhiteSpace(s.Directory))
+        validator.RuleFor(setting).Must(x => x is not SkillToolSetting s || SkillDirectoryRules.IsValid(s.Directory))
             .When(x => typeOf(x) == ToolType.Skill)
-            .WithMessage("请先上传技能压缩包。");
+            .WithMessage("技能目录不合法，请先上传技能压缩包。");
 
         validator.RuleFor(setting).Must(x => x is HttpMcpToolSetting)
             .When(x => typeOf(x) == ToolType.HttpMcp)

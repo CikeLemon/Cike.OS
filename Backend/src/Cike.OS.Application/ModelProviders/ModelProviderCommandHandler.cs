@@ -1,5 +1,4 @@
 using Cike.OS.Application.ModelProviders.Commands;
-using Cike.OS.Application.ModelProviders.Queries;
 
 namespace Cike.OS.Application.ModelProviders;
 

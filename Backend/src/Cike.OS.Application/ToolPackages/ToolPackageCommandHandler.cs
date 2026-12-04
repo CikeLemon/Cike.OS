@@ -4,7 +4,9 @@ namespace Cike.OS.Application.ToolPackages;
 
 public class ToolPackageCommandHandler(
     IRepository<ToolPackage, long> toolPackages,
-    IReadOnlyRepository<Tool, long> tools)
+    IReadOnlyRepository<Tool, long> tools,
+    IRepository<UserToolPackage, long> userToolPackages,
+    IRepository<UserTool, long> userTools)
 {
     [LocalEventHandler]
     public async Task CreateAsync(CreateToolPackageCommand command, CancellationToken ct = default)
@@ -39,6 +41,16 @@ public class ToolPackageCommandHandler(
         }
 
         await toolPackages.DeleteAsync(package, cancellationToken: ct);
+
+        // 包没了，各用户的安装记录（及其下的工具状态）一并软删，不让列表里留死条目（spec 0002）。
+        var installIds = await userToolPackages.ToListAsync(
+            userToolPackages.GetQueryable().Where(x => x.ToolPackageId == command.Id).Select(x => x.Id), ct);
+
+        if (installIds.Count > 0)
+        {
+            await userTools.ExecuteDeleteAsync(x => installIds.Contains(x.UserToolPackageId), ct);
+            await userToolPackages.ExecuteDeleteAsync(x => x.ToolPackageId == command.Id, ct);
+        }
     }
 
     private async Task ValidateAsync(string? code, string name, long? excludeId, CancellationToken ct)
