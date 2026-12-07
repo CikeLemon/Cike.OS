@@ -1,0 +1,9 @@
+global using Cike.Core.DependencyInjection;
+global using Cike.Data.Domain.Repositories;
+global using Cike.OS.Domain.Entities;
+global using Cike.OS.Domain.Shared.Enums;
+global using Cike.OS.Domain.Shared.ValueObjects;
+global using Microsoft.Extensions.AI;
+global using Microsoft.Extensions.Hosting;
+global using Microsoft.Extensions.Logging;
+global using Microsoft.Extensions.Options;

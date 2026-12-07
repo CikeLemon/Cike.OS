@@ -22,14 +22,25 @@ describe('deriveNavItems', () => {
     ])
   })
 
-  it('真实路由表推导出三个模块，每个都带图标，详情页不进侧栏', () => {
+  it('真实路由表推导出五个模块，顺序为对话 / 记忆 / 模型提供方 / 我的工具 / 工具包，每个都带图标，详情页不进侧栏', () => {
     const items = deriveNavItems(pageRoutes)
 
     expect(items.map(({ label, path }) => ({ label, path }))).toEqual([
+      { label: '对话', path: '/conversations' },
+      { label: '记忆', path: '/memories' },
       { label: '模型提供方', path: '/model-providers' },
       { label: '我的工具', path: '/user-tools' },
       { label: '工具包', path: '/tool-packages' },
     ])
     expect(items.every(item => item.icon != null)).toBe(true)
+  })
+
+  it('带路径参数的路由用 meta.navPath 作为导航地址，不会把参数占位符当成链接', () => {
+    const items = deriveNavItems([
+      { path: '/orders/:id?', meta: { title: '订单', nav: true, navPath: '/orders' } },
+      { path: '/plain', meta: { title: '简单', nav: true } },
+    ])
+
+    expect(items.map(item => item.path)).toEqual(['/orders', '/plain'])
   })
 })

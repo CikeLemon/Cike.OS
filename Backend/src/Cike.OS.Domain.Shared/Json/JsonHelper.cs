@@ -17,6 +17,15 @@ public static class JsonHelper
         AllowOutOfOrderMetadataProperties = true,
     };
 
+    /// <summary>
+    /// 推给浏览器或其它调用方的 JSON 用的选项：与 HTTP 接口一致（camelCase、忽略大小写、数字允许写成字符串）。
+    /// 落库仍用 <see cref="Options"/>。
+    /// </summary>
+    public static JsonSerializerOptions WebOptions { get; } = new(JsonSerializerDefaults.Web)
+    {
+        AllowOutOfOrderMetadataProperties = true,
+    };
+
     public static string Serialize<T>(T value)
     {
         return JsonSerializer.Serialize(value, Options);

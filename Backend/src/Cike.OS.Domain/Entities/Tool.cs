@@ -18,6 +18,9 @@ public class Tool : FullAuditedAggregateRoot<long>, IMultiTenant
 
     public ToolSetting Setting { get; private set; } = null!;
 
+    /// <summary>调用前是否需要用户确认，由平台维护工具时设置。</summary>
+    public bool RequiresApproval { get; private set; }
+
     public bool IsSkill => Type == ToolType.Skill;
 
     public string? SkillPackageDirectory => IsSkill ? ((SkillToolSetting)Setting).Directory : null;
@@ -26,7 +29,7 @@ public class Tool : FullAuditedAggregateRoot<long>, IMultiTenant
     {
     }
 
-    public static Tool Create(long toolPackageId, string code, string name, string description, ToolType type, IEnumerable<ToolParameterDefinition> parameters, ToolSetting setting)
+    public static Tool Create(long toolPackageId, string code, string name, string description, ToolType type, IEnumerable<ToolParameterDefinition> parameters, ToolSetting setting, bool requiresApproval)
     {
         var tool = new Tool
         {
@@ -36,16 +39,18 @@ public class Tool : FullAuditedAggregateRoot<long>, IMultiTenant
             Description = description,
             Type = type,
             Setting = setting,
+            RequiresApproval = requiresApproval,
         };
         tool.ReplaceParameters(parameters);
         return tool;
     }
 
-    public void Update(string name, string description, IEnumerable<ToolParameterDefinition> parameters, ToolSetting setting)
+    public void Update(string name, string description, IEnumerable<ToolParameterDefinition> parameters, ToolSetting setting, bool requiresApproval)
     {
         Name = name;
         Description = description;
         Setting = setting;
+        RequiresApproval = requiresApproval;
         ReplaceParameters(parameters);
     }
 

@@ -44,6 +44,7 @@ describe('toolFormToUpdateDto', () => {
     http.name = '搜索'
     http.httpName = 'm'
     http.httpEndpoint = 'https://example.com'
+    http.requiresApproval = true
     http.httpHeaders = [
       { key: 1, name: 'X-Token', valueType: 1, value: 'abc' },
       { key: 2, name: 'X-Region', valueType: 2, value: 'region' },
@@ -54,6 +55,7 @@ describe('toolFormToUpdateDto', () => {
       type: TOOL_TYPE.HttpMcp,
       name: '搜索',
       description: '',
+      requiresApproval: true,
       parameters: [],
       setting: {
         type: TOOL_TYPE.HttpMcp,

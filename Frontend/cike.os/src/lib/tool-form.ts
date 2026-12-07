@@ -29,6 +29,8 @@ export interface ToolForm {
   code: string
   name: string
   description: string
+  /** 调用前是否需要用户确认。只对 MCP 工具有意义。 */
+  requiresApproval: boolean
   skillDirectory: string
   parameters: ParameterRow[]
   httpName: string
@@ -55,6 +57,7 @@ export function createEmptyToolForm(type: ToolType): ToolForm {
     code: '',
     name: '',
     description: '',
+    requiresApproval: false,
     skillDirectory: '',
     parameters: [],
     httpName: '',
@@ -79,6 +82,7 @@ export function toolDetailToForm(detail: ToolDetailDto): ToolForm {
     code: detail.code ?? '',
     name: detail.name ?? '',
     description: detail.description ?? '',
+    requiresApproval: detail.requiresApproval ?? false,
     skillDirectory: setting?.type === TOOL_TYPE.Skill ? setting.directory ?? '' : '',
     parameters: (detail.parameters ?? []).map(parameter => ({
       key: nextParameterKey++,
@@ -153,6 +157,7 @@ export function toolFormToCreateDto(form: ToolForm, toolPackageId: string): Crea
     code: form.code,
     name: form.name,
     description: form.description,
+    requiresApproval: form.requiresApproval,
     type: form.type,
     parameters: formToParameters(form),
     setting: formToSetting(form),
@@ -164,6 +169,7 @@ export function toolFormToUpdateDto(form: ToolForm): UpdateToolDto {
     type: form.type,
     name: form.name,
     description: form.description,
+    requiresApproval: form.requiresApproval,
     parameters: formToParameters(form),
     setting: formToSetting(form),
   }

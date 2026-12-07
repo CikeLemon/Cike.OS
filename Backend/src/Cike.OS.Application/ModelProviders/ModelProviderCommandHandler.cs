@@ -11,7 +11,7 @@ public class ModelProviderCommandHandler(IRepository<ModelProvider, long> modelP
         await ValidateAsync(dto.Name, null, ct);
 
         var provider = ModelProvider.Create(dto.Name, dto.Protocol, dto.BaseUrl, dto.ApiKey, dto.Setting,
-            dto.Models.Select(x => ModelEntity.Create(x.Name, x.Description)));
+            dto.Models.Select(x => ModelEntity.Create(x.Name, x.Description, x.SupportsImages)));
         await modelProviders.InsertAsync(provider, cancellationToken: ct);
         command.Id = provider.Id;
     }
@@ -24,7 +24,7 @@ public class ModelProviderCommandHandler(IRepository<ModelProvider, long> modelP
 
         var provider = await FindWithModelsAsync(command.Id, ct);
         provider.Update(dto.Name, dto.Protocol, dto.BaseUrl, dto.ApiKey, dto.Setting,
-            dto.Models.Select(x => ModelEntity.Create(x.Name, x.Description)));
+            dto.Models.Select(x => ModelEntity.Create(x.Name, x.Description, x.SupportsImages)));
         await modelProviders.UpdateAsync(provider, cancellationToken: ct);
     }
 

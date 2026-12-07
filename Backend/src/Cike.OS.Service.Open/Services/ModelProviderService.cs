@@ -68,4 +68,13 @@ public class ModelProviderService : MinimalApiServiceBase
         await eventBus.PublishAsync(command, ct);
         return TypedResults.Ok(command.Result);
     }
+
+    public async Task<Ok<List<ModelOptionItemDto>>> GetModelOptionListAsync(
+        [FromServices] ILocalEventBus eventBus,
+        CancellationToken ct = default)
+    {
+        var query = new GetModelOptionListQuery();
+        await eventBus.PublishAsync(query, ct);
+        return TypedResults.Ok(query.Result!);
+    }
 }

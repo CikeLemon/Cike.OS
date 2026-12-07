@@ -41,6 +41,7 @@ src/
 │                       #   client.gen.ts（`client` 实例，从 '@/api/client.gen' 导入）
 ├─ components/          # 业务组件（自己写）
 │  ├─ shared/           # 跨模块复用的业务包装（DeleteConfirmDialog、ListPagination、FormField、TextInput、TextAreaInput）
+│  ├─ conversations/ memories/   # 对话（会话列表、消息、输入框、工具调用）与记忆（编辑对话框）
 │  ├─ tool-packages/ tools/ model-providers/ user-tools/   # 按模块分目录；*.test.ts 旁边放纯函数测试
 │  └─ ui/               # shadcn-vue 生成物——勿手改，见专节
 ├─ lib/
@@ -48,6 +49,7 @@ src/
 │  ├─ format.ts         # formatDateTime
 │  ├─ tool-type.ts http-transport-mode.ts model-provider-protocol.ts tool-value.ts package-icons.ts   # 与后端枚举对齐的 const 对象 + 标签映射 + 工具包图标候选
 │  ├─ model-provider-form.ts tool-form.ts tool-package-form.ts   # 各模块表单模型与纯函数（回填 / 校验 / 转 Dto）
+│  ├─ conversation.ts   # 对话：消息状态、事件内容解析、实时推送的应用、输入校验与请求体、SSE 分帧（纯函数）
 │                       # 类名合并用 `cn` 包（ui 生成物自带导入），仓库内没有 src/lib/utils.ts
 ├─ assets/              # 图片等静态资源
 └─ composables/         # 组合式函数（约定目录，按需惰性创建）
@@ -71,6 +73,8 @@ if (error) toast.error(getErrorMessage(error))
 - **后端契约变更后跑 `pnpm gen:api` 重新生成，不手改 `src/api/` 生成物。生成类型的命名与后端一一对应：`XxxDetailDto` 详情、`XxxItemDto` 列表行、`Xxx<功能>ItemDto` 选项 / 候选、`CreateXxxDto` / `UpdateXxxDto` / `SaveXxxDto` 输入；看到类型名就知道它该用在哪里。
 - **编辑一律调详情接口，禁止拿列表行回填表单**（2026-11-28 用户点名「代码就烂透了」）：列表行（`XxxItemDto`）只有列表显示的字段，点「编辑」要按 Id 调详情接口（`getXxxById`），成功后才打开表单、失败 toast 不打开，请求期间编辑按钮禁用防重入；先例 `ModelProvidersPage.openEdit`、`ToolPackagesPage.openEdit`、`ToolPackageDetailPage.openEdit`。
 - 函数名由后端路由拼接而来（后端 swagger 无 operationId），如 `putApiV1PermissionsById`。
+- **SSE 推送流也走生成函数**：给请求传 `parseAs: 'stream'`，`data` 就是 `ReadableStream`，自己按 UTF-8 解码并用 `lib/conversation.ts` 的 `parseSseChunk` 分帧；不要手拼地址用 `EventSource`。封装在 `composables/useConversationStream.ts`（被主动停掉时不会触发结束回调）。
+- 生成的内容类型（`AIContent` 一族）的联合里有一个 `$type` 为任意字符串的基本类型，按 `$type` 判断无法自动收窄：需要按具体类型取字段时，按 `lib/conversation.ts` 的做法先统一收窄成它列出的具体类型联合，不要到处写 `as`。
 - 后端 API 地址一律来自 `.env.[mode]`，**禁止在代码或配置里硬编码**；只有 `development` / `production` 两套环境，没有测试环境：
   - `VITE_API_BASE_URL`：浏览器直连的基地址（`main.ts` 里 `client.setConfig`）；开发态留空 = 同源，由 Vite 代理 `/api`
   - `VITE_API_PROXY_TARGET`：仅开发态，Vite 代理目标（`vite.config.ts` 用 `loadEnv` 读取）；也是 `gen:api` 默认的 swagger 来源
@@ -115,6 +119,9 @@ if (error) toast.error(getErrorMessage(error))
 - **flex 行里要截断的子项必须带 `min-w-0`**：flex item 默认 `min-width: auto`，不加 `min-w-0` 时 `truncate` 不生效，长文本会把整行撑破、把右侧动作挤出容器。一行里有多个可截断元素时要定收缩优先级：主名称 `min-w-0 truncate` 先让位，次要标识（编码）`shrink-0 max-w-[10rem] truncate` 限宽自截，右侧动作组 `ml-auto shrink-0` 永不收缩（先例 `user-tools/UserToolRow.vue`）；被截断的元素挂 `:title` 原文供 hover 查看。
 - **确认框的「待操作对象」不要兼作 busy 标志**（2026-12-03 走查抓到）：列表行按钮的 `:disabled` 如果绑「当前待删除/待卸载的那一项」，点「取消」关掉确认框后该标志不会复位（取消走的是 `v-model:open`，不进确认回调），按钮会永久置灰、必须刷新页面。busy 只绑「请求中」标志，需要区分是哪一行就写 `loading && target?.id === item.id`（先例 `UserToolsPage.vue`）。
 - **详情页的返回入口放标题行最左**（2026-12-04 用户点名两次：返回不放右边，也不单独占一行）：`variant="ghost" size="icon-sm"` + `text-muted-foreground mt-1 shrink-0` + 原生 `title` 与 `sr-only` 文案，作为头部 `flex items-start gap-3` 的第一个子项（`mt-1` 与标题第一行对齐），其后才是包图标与标题块；头部右侧只放动作按钮（卸载 / 新建工具）。先例 `UserToolPackageDetailPage.vue` / `ToolPackageDetailPage.vue`。
+- **带路径参数的路由必须在 meta 里写 `navPath`**（2026-12-05 走查抓到）：侧栏导航由路由表推导，默认拿 `route.path` 当链接，`/conversations/:id?` 这种带参数占位符的地址会被原样当成链接跳转。先例 `routes.ts` 的对话路由。
+- **对话框要带描述**：`DialogContent` 里给 `DialogDescription`（没有内容就写一句用途），否则 reka 会报 `Missing Description or aria-describedby` 警告（2026-12-05 走查抓到）。
+- **对话页的一条消息不是一条聊天气泡**（2026-12-05 走查抓到，首轮把助手回复画进了用户气泡）：后端一条助手消息里同时含用户这一轮的输入（`role = user` 的事件）与助手的回复、工具调用。渲染时用 `lib/conversation.ts` 的 `userContents` / `assistantEvents` / `hasUserPart` / `hasAssistantPart` 把它拆成「靠右的用户气泡 + 下方的助手区域」两块，不要用「是否含 user 事件」二选一。状态转换、内容解析、输入校验、SSE 分帧都是这个文件里的纯函数，带单测；组件只接线。
 
 ## 配色约束（zinc 中性色板）
 

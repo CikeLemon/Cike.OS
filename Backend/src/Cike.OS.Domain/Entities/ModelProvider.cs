@@ -65,7 +65,7 @@ public class ModelProvider : FullAuditedAggregateRoot<long>, IMultiTenant
             }
             else
             {
-                existing.Update(model.Name, model.Description);
+                existing.Update(model.Name, model.Description, model.SupportsImages);
             }
         }
     }

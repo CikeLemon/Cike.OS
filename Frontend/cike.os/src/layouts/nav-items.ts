@@ -13,13 +13,13 @@ interface RouteLike {
   meta?: RouteMeta
 }
 
-/** 由路由表推导侧栏一级导航：只收录带 nav 标志的路由，按声明顺序输出，图标透传自 meta.icon */
+/** 由路由表推导侧栏一级导航：只收录带 nav 标志的路由，按声明顺序输出，图标透传自 meta.icon，地址优先取 meta.navPath */
 export function deriveNavItems(routes: readonly RouteLike[]): NavItem[] {
   return routes
     .filter(route => route.meta?.nav === true)
     .map(route => ({
       label: route.meta?.title ?? '',
-      path: route.path,
+      path: route.meta?.navPath ?? route.path,
       icon: route.meta?.icon,
     }))
 }

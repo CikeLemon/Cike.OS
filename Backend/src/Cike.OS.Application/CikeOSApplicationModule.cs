@@ -5,6 +5,7 @@ using Cike.OS.Application.Contracts;
 using Cike.OS.Application.SkillPackages;
 using Cike.OS.Domain;
 using Cike.OS.Memory;
+using Cike.OS.Runtime;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http;
@@ -19,7 +20,8 @@ namespace Cike.OS.Application;
 
     typeof(CikeOSApplicationContractsModule),
     typeof(CikeOSDomainModule),
-    typeof(CikeOSMemoryModule)
+    typeof(CikeOSMemoryModule),
+    typeof(CikeOSRuntimeModule)
 )]
 public class CikeOSApplicationModule : CikeModule
 {

@@ -11,4 +11,6 @@ public class UpdateToolDto
     public List<ToolParameterDefinition> Parameters { get; set; } = [];
 
     public ToolSetting Setting { get; set; } = null!;
+
+    public bool RequiresApproval { get; set; }
 }

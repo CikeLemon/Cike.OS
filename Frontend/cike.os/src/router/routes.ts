@@ -1,6 +1,6 @@
 import type { Component } from 'vue'
 import type { RouteRecordRaw } from 'vue-router'
-import { Blocks, Package, Server } from '@lucide/vue'
+import { Blocks, Brain, MessageSquare, Package, Server } from '@lucide/vue'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -8,6 +8,8 @@ declare module 'vue-router' {
     title?: string
     /** 是否出现在侧栏一级导航 */
     nav?: boolean
+    /** 侧栏导航指向的地址。路由带路径参数时必须指定，否则参数占位符会被当成真实地址 */
+    navPath?: string
     /** 侧栏导航图标（仅 nav 路由需要） */
     icon?: Component
     /** 页面使用的布局组件；未指定走默认布局 */
@@ -17,6 +19,17 @@ declare module 'vue-router' {
 
 /** 页面路由（未包裹布局）；导航、标题与图标的单一来源 */
 const pageRoutes: RouteRecordRaw[] = [
+  // 会话 Id 可选：不带 Id 是新对话的空状态，发出第一条消息后切到带 Id 的同一个页面
+  {
+    path: '/conversations/:id?',
+    component: () => import('@/pages/ConversationsPage.vue'),
+    meta: { title: '对话', nav: true, navPath: '/conversations', icon: MessageSquare },
+  },
+  {
+    path: '/memories',
+    component: () => import('@/pages/MemoriesPage.vue'),
+    meta: { title: '记忆', nav: true, icon: Brain },
+  },
   {
     path: '/model-providers',
     component: () => import('@/pages/ModelProvidersPage.vue'),
@@ -51,7 +64,7 @@ const pageRoutes: RouteRecordRaw[] = [
 
 /** 按布局注册体系装配路由：相邻且同布局的页面归入同一布局父路由 */
 function buildRoutes(pages: RouteRecordRaw[], defaultLayout: Component): RouteRecordRaw[] {
-  const routes: RouteRecordRaw[] = [{ path: '/', redirect: '/model-providers' }]
+  const routes: RouteRecordRaw[] = [{ path: '/', redirect: '/conversations' }]
   let current: { layout: Component; children: RouteRecordRaw[] } | undefined
   for (const page of pages) {
     const layout = page.meta?.layout ?? defaultLayout

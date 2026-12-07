@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet'
+import { Switch } from '@/components/ui/switch'
 import FormField from '@/components/shared/FormField.vue'
 import TextAreaInput from '@/components/shared/TextAreaInput.vue'
 import TextInput from '@/components/shared/TextInput.vue'
@@ -117,6 +118,9 @@ async function save() {
           </FormField>
           <FormField label="描述" for="tool-description" :error="showErrors ? errors.description : undefined">
             <TextInput id="tool-description" v-model="form.description" placeholder="可选" />
+          </FormField>
+          <FormField v-if="!isSkill" label="调用前需确认" for="tool-requires-approval" hint="开启后，模型每次调用这个工具都要先得到你的同意">
+            <Switch id="tool-requires-approval" v-model="form.requiresApproval" />
           </FormField>
         </div>
 

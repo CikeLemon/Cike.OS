@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
+import { Switch } from '@/components/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import FormField from '@/components/shared/FormField.vue'
 import TextInput from '@/components/shared/TextInput.vue'
@@ -166,6 +167,7 @@ async function save() {
               <TableRow>
                 <TableHead class="w-1/2">名称</TableHead>
                 <TableHead>描述</TableHead>
+                <TableHead class="w-28">支持图片</TableHead>
                 <TableHead class="w-12" />
               </TableRow>
             </TableHeader>
@@ -176,6 +178,9 @@ async function save() {
                 </TableCell>
                 <TableCell class="align-top py-1.5">
                   <TextInput v-model="model.description" placeholder="可选" />
+                </TableCell>
+                <TableCell class="align-top py-1.5">
+                  <Switch v-model="model.supportsImages" :aria-label="`${model.name || '模型'}支持图片`" />
                 </TableCell>
                 <TableCell class="align-top py-1.5">
                   <Button type="button" variant="ghost" size="icon-sm" @click="removeModel(index)">

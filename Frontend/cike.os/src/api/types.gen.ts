@@ -4,10 +4,94 @@ export type ClientOptions = {
     baseUrl: 'http://127.0.0.1:5182' | (string & {});
 };
 
+export type AiAnnotation = {
+    $type: string;
+    annotatedRegions?: Array<AnnotatedRegion | TextSpanAnnotatedRegion> | null;
+    additionalProperties?: {
+        [key: string]: unknown;
+    } | null;
+};
+
+export type AiContent = {
+    $type: string;
+    annotations?: Array<AiAnnotation | CitationAnnotation> | null;
+    additionalProperties?: {
+        [key: string]: unknown;
+    } | null;
+};
+
+export type AnnotatedRegion = {
+    $type: string;
+};
+
 export type AnthropicModelProviderSetting = Omit<ModelProviderSetting, 'type'> & {
     version?: string | null;
     type: 2;
 };
+
+export type CitationAnnotation = Omit<AiAnnotation, '$type'> & {
+    title?: string | null;
+    url?: string | null;
+    fileId?: string | null;
+    toolName?: string | null;
+    snippet?: string | null;
+    $type: 'citation';
+};
+
+export type CodeInterpreterToolCallContent = Omit<ToolCallContent, '$type'> & {
+    inputs?: Array<AiContent | CodeInterpreterToolCallContent | CodeInterpreterToolResultContent | DataContent | ErrorContent | FunctionCallContent | FunctionResultContent | HostedFileContent | HostedVectorStoreContent | ImageGenerationToolCallContent | ImageGenerationToolResultContent | InputRequestContent | InputResponseContent | McpServerToolCallContent | McpServerToolResultContent | TextContent | TextReasoningContent | ToolApprovalRequestContent | ToolApprovalResponseContent | ToolCallContent | ToolResultContent | UriContent | UsageContent | WebSearchToolCallContent | WebSearchToolResultContent> | null;
+    $type: 'codeInterpreterToolCall';
+};
+
+export type CodeInterpreterToolResultContent = Omit<ToolResultContent, '$type'> & {
+    outputs?: Array<AiContent | CodeInterpreterToolCallContent | CodeInterpreterToolResultContent | DataContent | ErrorContent | FunctionCallContent | FunctionResultContent | HostedFileContent | HostedVectorStoreContent | ImageGenerationToolCallContent | ImageGenerationToolResultContent | InputRequestContent | InputResponseContent | McpServerToolCallContent | McpServerToolResultContent | TextContent | TextReasoningContent | ToolApprovalRequestContent | ToolApprovalResponseContent | ToolCallContent | ToolResultContent | UriContent | UsageContent | WebSearchToolCallContent | WebSearchToolResultContent> | null;
+    $type: 'codeInterpreterToolResult';
+};
+
+export type ConversationDetailDto = {
+    id?: string;
+    createdAt?: string;
+    createdBy?: string;
+    updatedAt?: string;
+    updatedBy?: string;
+    title?: string | null;
+    messages?: Array<ConversationMessageItemDto> | null;
+};
+
+export type ConversationItemDto = {
+    id?: string;
+    createdAt?: string;
+    createdBy?: string;
+    updatedAt?: string;
+    updatedBy?: string;
+    title?: string | null;
+    hasPendingApproval?: boolean;
+};
+
+export type ConversationItemDtoPagedResultDto = {
+    total?: string;
+    items?: Array<ConversationItemDto> | null;
+};
+
+export type ConversationMessageEventItemDto = {
+    sequence?: number;
+    role?: string | null;
+    contents?: Array<AiContent | CodeInterpreterToolCallContent | CodeInterpreterToolResultContent | DataContent | ErrorContent | FunctionCallContent | FunctionResultContent | HostedFileContent | HostedVectorStoreContent | ImageGenerationToolCallContent | ImageGenerationToolResultContent | InputRequestContent | InputResponseContent | McpServerToolCallContent | McpServerToolResultContent | TextContent | TextReasoningContent | ToolApprovalRequestContent | ToolApprovalResponseContent | ToolCallContent | ToolResultContent | UriContent | UsageContent | WebSearchToolCallContent | WebSearchToolResultContent> | null;
+};
+
+export type ConversationMessageItemDto = {
+    id?: string;
+    sequence?: string;
+    status?: ConversationMessageStatus;
+    errorMessage?: string | null;
+    supersededByMessageId?: string | null;
+    events?: Array<ConversationMessageEventItemDto> | null;
+};
+
+/**
+ * {"InProgress":1, "Completed":2, "Failed":3, "Cancelled":4, "WaitingApproval":5}
+ */
+export type ConversationMessageStatus = 1 | 2 | 3 | 4 | 5;
 
 export type CreateModelProviderDto = {
     name?: string | null;
@@ -26,6 +110,7 @@ export type CreateToolDto = {
     type?: ToolType;
     parameters?: Array<ToolParameterDefinition> | null;
     setting?: SkillToolSetting | HttpMcpToolSetting | StdioMcpToolSetting | null;
+    requiresApproval?: boolean;
 };
 
 export type CreateToolPackageDto = {
@@ -33,6 +118,20 @@ export type CreateToolPackageDto = {
     name?: string | null;
     description?: string | null;
     icon?: string | null;
+};
+
+export type DataContent = Omit<AiContent, '$type'> & {
+    /**
+     * A data URI representing the content.
+     */
+    uri?: string | null;
+    name?: string | null;
+    $type: 'data';
+};
+
+export type DecideToolCallDto = {
+    callId?: string | null;
+    approved?: boolean;
 };
 
 export type EnabledToolItemDto = {
@@ -46,6 +145,41 @@ export type EnabledToolItemDto = {
     values?: {
         [key: string]: string;
     } | null;
+};
+
+export type ErrorContent = Omit<AiContent, '$type'> & {
+    message?: string | null;
+    errorCode?: string | null;
+    details?: string | null;
+    $type: 'error';
+};
+
+export type FunctionCallContent = Omit<ToolCallContent, '$type'> & {
+    name?: string | null;
+    arguments?: {
+        [key: string]: unknown;
+    } | null;
+    informationalOnly?: boolean;
+    $type: 'functionCall';
+};
+
+export type FunctionResultContent = Omit<ToolResultContent, '$type'> & {
+    result?: unknown;
+    $type: 'functionResult';
+};
+
+export type HostedFileContent = Omit<AiContent, '$type'> & {
+    fileId?: string | null;
+    mediaType?: string | null;
+    name?: string | null;
+    sizeInBytes?: string | null;
+    createdAt?: string | null;
+    $type: 'hostedFile';
+};
+
+export type HostedVectorStoreContent = Omit<AiContent, '$type'> & {
+    vectorStoreId?: string | null;
+    $type: 'hostedVectorStore';
 };
 
 export type HttpMcpToolSetting = Omit<ToolSetting, 'type'> & {
@@ -66,6 +200,25 @@ export type HttpMcpToolSetting = Omit<ToolSetting, 'type'> & {
  * {"AutoDetect":0, "StreamableHttp":1, "Sse":2}
  */
 export type HttpTransportMode = 0 | 1 | 2;
+
+export type ImageGenerationToolCallContent = Omit<ToolCallContent, '$type'> & {
+    $type: 'imageGenerationToolCall';
+};
+
+export type ImageGenerationToolResultContent = Omit<ToolResultContent, '$type'> & {
+    outputs?: Array<AiContent | CodeInterpreterToolCallContent | CodeInterpreterToolResultContent | DataContent | ErrorContent | FunctionCallContent | FunctionResultContent | HostedFileContent | HostedVectorStoreContent | ImageGenerationToolCallContent | ImageGenerationToolResultContent | InputRequestContent | InputResponseContent | McpServerToolCallContent | McpServerToolResultContent | TextContent | TextReasoningContent | ToolApprovalRequestContent | ToolApprovalResponseContent | ToolCallContent | ToolResultContent | UriContent | UsageContent | WebSearchToolCallContent | WebSearchToolResultContent> | null;
+    $type: 'imageGenerationToolResult';
+};
+
+export type InputRequestContent = Omit<AiContent, '$type'> & {
+    $type: 'inputRequest';
+    readonly requestId?: string | null;
+};
+
+export type InputResponseContent = Omit<AiContent, '$type'> & {
+    $type: 'inputResponse';
+    readonly requestId?: string | null;
+};
 
 export type InstallUserToolPackageDto = {
     toolPackageId?: string;
@@ -112,9 +265,60 @@ export type InstallableToolPackageItemDtoPagedResultDto = {
     items?: Array<InstallableToolPackageItemDto> | null;
 };
 
+export type McpServerToolCallContent = Omit<ToolCallContent, '$type'> & {
+    name?: string | null;
+    serverName?: string | null;
+    arguments?: {
+        [key: string]: unknown;
+    } | null;
+    $type: 'mcpServerToolCall';
+};
+
+export type McpServerToolResultContent = Omit<ToolResultContent, '$type'> & {
+    outputs?: Array<AiContent | CodeInterpreterToolCallContent | CodeInterpreterToolResultContent | DataContent | ErrorContent | FunctionCallContent | FunctionResultContent | HostedFileContent | HostedVectorStoreContent | ImageGenerationToolCallContent | ImageGenerationToolResultContent | InputRequestContent | InputResponseContent | McpServerToolCallContent | McpServerToolResultContent | TextContent | TextReasoningContent | ToolApprovalRequestContent | ToolApprovalResponseContent | ToolCallContent | ToolResultContent | UriContent | UsageContent | WebSearchToolCallContent | WebSearchToolResultContent> | null;
+    $type: 'mcpServerToolResult';
+};
+
+export type MemoryEntryItemDto = {
+    id?: string;
+    createdAt?: string;
+    createdBy?: string;
+    updatedAt?: string;
+    updatedBy?: string;
+    type?: MemoryType;
+    content?: string | null;
+    importance?: number;
+    status?: MemoryEntryStatus;
+    isPinned?: boolean;
+    lastUsedAt?: string | null;
+};
+
+export type MemoryEntryItemDtoPagedResultDto = {
+    total?: string;
+    items?: Array<MemoryEntryItemDto> | null;
+};
+
+/**
+ * {"Active":1, "Sleeping":2}
+ */
+export type MemoryEntryStatus = 1 | 2;
+
+/**
+ * {"User":1, "Feedback":2, "Project":3, "Reference":4}
+ */
+export type MemoryType = 1 | 2 | 3 | 4;
+
 export type ModelItemDto = {
     name?: string | null;
     description?: string | null;
+    supportsImages?: boolean;
+};
+
+export type ModelOptionItemDto = {
+    modelProviderId?: string;
+    providerName?: string | null;
+    modelName?: string | null;
+    supportsImages?: boolean;
 };
 
 export type ModelProviderDetailDto = {
@@ -174,6 +378,18 @@ export type PullModelsDto = {
     setting?: OpenAiChatCompletionModelProviderSetting | OpenAiResponseModelProviderSetting | AnthropicModelProviderSetting | null;
 };
 
+export type SendMessageDto = {
+    contents?: Array<AiContent | CodeInterpreterToolCallContent | CodeInterpreterToolResultContent | DataContent | ErrorContent | FunctionCallContent | FunctionResultContent | HostedFileContent | HostedVectorStoreContent | ImageGenerationToolCallContent | ImageGenerationToolResultContent | InputRequestContent | InputResponseContent | McpServerToolCallContent | McpServerToolResultContent | TextContent | TextReasoningContent | ToolApprovalRequestContent | ToolApprovalResponseContent | ToolCallContent | ToolResultContent | UriContent | UsageContent | WebSearchToolCallContent | WebSearchToolResultContent> | null;
+    modelProviderId?: string;
+    modelName?: string | null;
+    regenerateMessageId?: string | null;
+};
+
+export type SendMessageResultDto = {
+    conversationId?: string;
+    messageId?: string;
+};
+
 export type SkillPackageUploadResultDto = {
     directory?: string | null;
 };
@@ -194,6 +410,40 @@ export type StdioMcpToolSetting = Omit<ToolSetting, 'type'> & {
     type: 3;
 };
 
+export type TextContent = Omit<AiContent, '$type'> & {
+    text?: string | null;
+    $type: 'text';
+};
+
+export type TextReasoningContent = Omit<AiContent, '$type'> & {
+    text?: string | null;
+    protectedData?: string | null;
+    $type: 'reasoning';
+};
+
+export type TextSpanAnnotatedRegion = Omit<AnnotatedRegion, '$type'> & {
+    start?: number | null;
+    end?: number | null;
+    $type: 'textSpan';
+};
+
+export type ToolApprovalRequestContent = Omit<InputRequestContent, '$type'> & {
+    toolCall?: ToolCallContent | CodeInterpreterToolCallContent | FunctionCallContent | ImageGenerationToolCallContent | McpServerToolCallContent | WebSearchToolCallContent | null;
+    $type: 'toolApprovalRequest';
+};
+
+export type ToolApprovalResponseContent = Omit<InputResponseContent, '$type'> & {
+    approved?: boolean;
+    toolCall?: ToolCallContent | CodeInterpreterToolCallContent | FunctionCallContent | ImageGenerationToolCallContent | McpServerToolCallContent | WebSearchToolCallContent | null;
+    reason?: string | null;
+    $type: 'toolApprovalResponse';
+};
+
+export type ToolCallContent = Omit<AiContent, '$type'> & {
+    $type: 'toolCall';
+    callId?: string | null;
+};
+
 export type ToolDetailDto = {
     id?: string;
     createdAt?: string;
@@ -207,6 +457,7 @@ export type ToolDetailDto = {
     description?: string | null;
     parameters?: Array<ToolParameterDefinition> | null;
     setting?: SkillToolSetting | HttpMcpToolSetting | StdioMcpToolSetting | null;
+    requiresApproval?: boolean;
 };
 
 export type ToolItemDto = {
@@ -261,6 +512,11 @@ export type ToolParameterDefinition = {
     sensitive?: boolean;
 };
 
+export type ToolResultContent = Omit<AiContent, '$type'> & {
+    $type: 'toolResult';
+    callId?: string | null;
+};
+
 export type ToolSetting = {
     type: 1 | 2 | 3;
 };
@@ -280,6 +536,16 @@ export type ToolValue = {
  */
 export type ToolValueType = 1 | 2;
 
+export type UpdateConversationDto = {
+    title?: string | null;
+};
+
+export type UpdateMemoryEntryDto = {
+    type?: MemoryType;
+    content?: string | null;
+    isPinned?: boolean;
+};
+
 export type UpdateModelProviderDto = {
     name?: string | null;
     protocol?: ModelProviderProtocol;
@@ -295,6 +561,7 @@ export type UpdateToolDto = {
     description?: string | null;
     parameters?: Array<ToolParameterDefinition> | null;
     setting?: SkillToolSetting | HttpMcpToolSetting | StdioMcpToolSetting | null;
+    requiresApproval?: boolean;
 };
 
 export type UpdateToolPackageDto = {
@@ -306,6 +573,28 @@ export type UpdateToolPackageDto = {
 export type UpdateUserToolDto = {
     enabled?: boolean;
     values?: {
+        [key: string]: string;
+    } | null;
+};
+
+export type UriContent = Omit<AiContent, '$type'> & {
+    uri?: string | null;
+    mediaType?: string | null;
+    $type: 'uri';
+};
+
+export type UsageContent = Omit<AiContent, '$type'> & {
+    details?: UsageDetails;
+    $type: 'usage';
+};
+
+export type UsageDetails = {
+    inputTokenCount?: string | null;
+    outputTokenCount?: string | null;
+    totalTokenCount?: string | null;
+    cachedInputTokenCount?: string | null;
+    reasoningTokenCount?: string | null;
+    additionalCounts?: {
         [key: string]: string;
     } | null;
 };
@@ -357,6 +646,101 @@ export type UserToolPackageItemDtoPagedResultDto = {
     items?: Array<UserToolPackageItemDto> | null;
 };
 
+export type WebSearchToolCallContent = Omit<ToolCallContent, '$type'> & {
+    queries?: Array<string> | null;
+    $type: 'webSearchToolCall';
+};
+
+export type WebSearchToolResultContent = Omit<ToolResultContent, '$type'> & {
+    outputs?: Array<AiContent | CodeInterpreterToolCallContent | CodeInterpreterToolResultContent | DataContent | ErrorContent | FunctionCallContent | FunctionResultContent | HostedFileContent | HostedVectorStoreContent | ImageGenerationToolCallContent | ImageGenerationToolResultContent | InputRequestContent | InputResponseContent | McpServerToolCallContent | McpServerToolResultContent | TextContent | TextReasoningContent | ToolApprovalRequestContent | ToolApprovalResponseContent | ToolCallContent | ToolResultContent | UriContent | UsageContent | WebSearchToolCallContent | WebSearchToolResultContent> | null;
+    $type: 'webSearchToolResult';
+};
+
+export type CodeInterpreterToolCallContentWritable = Omit<ToolCallContent, '$type'> & {
+    inputs?: Array<AiContent | CodeInterpreterToolCallContentWritable | CodeInterpreterToolResultContentWritable | DataContent | ErrorContent | FunctionCallContent | FunctionResultContent | HostedFileContent | HostedVectorStoreContent | ImageGenerationToolCallContent | ImageGenerationToolResultContentWritable | InputRequestContentWritable | InputResponseContentWritable | McpServerToolCallContent | McpServerToolResultContentWritable | TextContent | TextReasoningContent | ToolApprovalRequestContentWritable | ToolApprovalResponseContentWritable | ToolCallContent | ToolResultContent | UriContent | UsageContent | WebSearchToolCallContent | WebSearchToolResultContentWritable> | null;
+    $type: 'CodeInterpreterToolCallContentWritable';
+};
+
+export type CodeInterpreterToolResultContentWritable = Omit<ToolResultContent, '$type'> & {
+    outputs?: Array<AiContent | CodeInterpreterToolCallContentWritable | CodeInterpreterToolResultContentWritable | DataContent | ErrorContent | FunctionCallContent | FunctionResultContent | HostedFileContent | HostedVectorStoreContent | ImageGenerationToolCallContent | ImageGenerationToolResultContentWritable | InputRequestContentWritable | InputResponseContentWritable | McpServerToolCallContent | McpServerToolResultContentWritable | TextContent | TextReasoningContent | ToolApprovalRequestContentWritable | ToolApprovalResponseContentWritable | ToolCallContent | ToolResultContent | UriContent | UsageContent | WebSearchToolCallContent | WebSearchToolResultContentWritable> | null;
+    $type: 'CodeInterpreterToolResultContentWritable';
+};
+
+export type ConversationDetailDtoWritable = {
+    id?: string;
+    createdAt?: string;
+    createdBy?: string;
+    updatedAt?: string;
+    updatedBy?: string;
+    title?: string | null;
+    messages?: Array<ConversationMessageItemDtoWritable> | null;
+};
+
+export type ConversationMessageEventItemDtoWritable = {
+    sequence?: number;
+    role?: string | null;
+    contents?: Array<AiContent | CodeInterpreterToolCallContentWritable | CodeInterpreterToolResultContentWritable | DataContent | ErrorContent | FunctionCallContent | FunctionResultContent | HostedFileContent | HostedVectorStoreContent | ImageGenerationToolCallContent | ImageGenerationToolResultContentWritable | InputRequestContentWritable | InputResponseContentWritable | McpServerToolCallContent | McpServerToolResultContentWritable | TextContent | TextReasoningContent | ToolApprovalRequestContentWritable | ToolApprovalResponseContentWritable | ToolCallContent | ToolResultContent | UriContent | UsageContent | WebSearchToolCallContent | WebSearchToolResultContentWritable> | null;
+};
+
+export type ConversationMessageItemDtoWritable = {
+    id?: string;
+    sequence?: string;
+    status?: ConversationMessageStatus;
+    errorMessage?: string | null;
+    supersededByMessageId?: string | null;
+    events?: Array<ConversationMessageEventItemDtoWritable> | null;
+};
+
+export type ImageGenerationToolResultContentWritable = Omit<ToolResultContent, '$type'> & {
+    outputs?: Array<AiContent | CodeInterpreterToolCallContentWritable | CodeInterpreterToolResultContentWritable | DataContent | ErrorContent | FunctionCallContent | FunctionResultContent | HostedFileContent | HostedVectorStoreContent | ImageGenerationToolCallContent | ImageGenerationToolResultContentWritable | InputRequestContentWritable | InputResponseContentWritable | McpServerToolCallContent | McpServerToolResultContentWritable | TextContent | TextReasoningContent | ToolApprovalRequestContentWritable | ToolApprovalResponseContentWritable | ToolCallContent | ToolResultContent | UriContent | UsageContent | WebSearchToolCallContent | WebSearchToolResultContentWritable> | null;
+    $type: 'ImageGenerationToolResultContentWritable';
+};
+
+export type InputRequestContentWritable = Omit<AiContentWritable, '$type'> & {
+    $type: 'inputRequest';
+};
+
+export type InputResponseContentWritable = Omit<AiContentWritable, '$type'> & {
+    $type: 'inputResponse';
+};
+
+export type McpServerToolResultContentWritable = Omit<ToolResultContent, '$type'> & {
+    outputs?: Array<AiContent | CodeInterpreterToolCallContentWritable | CodeInterpreterToolResultContentWritable | DataContent | ErrorContent | FunctionCallContent | FunctionResultContent | HostedFileContent | HostedVectorStoreContent | ImageGenerationToolCallContent | ImageGenerationToolResultContentWritable | InputRequestContentWritable | InputResponseContentWritable | McpServerToolCallContent | McpServerToolResultContentWritable | TextContent | TextReasoningContent | ToolApprovalRequestContentWritable | ToolApprovalResponseContentWritable | ToolCallContent | ToolResultContent | UriContent | UsageContent | WebSearchToolCallContent | WebSearchToolResultContentWritable> | null;
+    $type: 'McpServerToolResultContentWritable';
+};
+
+export type SendMessageDtoWritable = {
+    contents?: Array<AiContent | CodeInterpreterToolCallContentWritable | CodeInterpreterToolResultContentWritable | DataContent | ErrorContent | FunctionCallContent | FunctionResultContent | HostedFileContent | HostedVectorStoreContent | ImageGenerationToolCallContent | ImageGenerationToolResultContentWritable | InputRequestContentWritable | InputResponseContentWritable | McpServerToolCallContent | McpServerToolResultContentWritable | TextContent | TextReasoningContent | ToolApprovalRequestContentWritable | ToolApprovalResponseContentWritable | ToolCallContent | ToolResultContent | UriContent | UsageContent | WebSearchToolCallContent | WebSearchToolResultContentWritable> | null;
+    modelProviderId?: string;
+    modelName?: string | null;
+    regenerateMessageId?: string | null;
+};
+
+export type ToolApprovalRequestContentWritable = Omit<InputRequestContentWritable, '$type'> & {
+    toolCall?: ToolCallContent | CodeInterpreterToolCallContentWritable | FunctionCallContent | ImageGenerationToolCallContent | McpServerToolCallContent | WebSearchToolCallContent | null;
+    $type: 'toolApprovalRequest';
+};
+
+export type ToolApprovalResponseContentWritable = Omit<InputResponseContentWritable, '$type'> & {
+    approved?: boolean;
+    toolCall?: ToolCallContent | CodeInterpreterToolCallContentWritable | FunctionCallContent | ImageGenerationToolCallContent | McpServerToolCallContent | WebSearchToolCallContent | null;
+    reason?: string | null;
+    $type: 'toolApprovalResponse';
+};
+
+export type WebSearchToolResultContentWritable = Omit<ToolResultContent, '$type'> & {
+    outputs?: Array<AiContent | CodeInterpreterToolCallContentWritable | CodeInterpreterToolResultContentWritable | DataContent | ErrorContent | FunctionCallContent | FunctionResultContent | HostedFileContent | HostedVectorStoreContent | ImageGenerationToolCallContent | ImageGenerationToolResultContentWritable | InputRequestContentWritable | InputResponseContentWritable | McpServerToolCallContent | McpServerToolResultContentWritable | TextContent | TextReasoningContent | ToolApprovalRequestContentWritable | ToolApprovalResponseContentWritable | ToolCallContent | ToolResultContent | UriContent | UsageContent | WebSearchToolCallContent | WebSearchToolResultContentWritable> | null;
+    $type: 'WebSearchToolResultContentWritable';
+};
+
+export type AiContentWritable = {
+    $type: string;
+    annotations?: Array<AiAnnotation | CitationAnnotation> | null;
+    additionalProperties?: {
+        [key: string]: unknown;
+    } | null;
+};
+
 export type GetData = {
     body?: never;
     path?: never;
@@ -372,6 +756,250 @@ export type GetResponses = {
 };
 
 export type GetResponse = GetResponses[keyof GetResponses];
+
+export type GetApiV1ConversationMessagesEventsByIdData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/ConversationMessages/Events/{id}';
+};
+
+export type GetApiV1ConversationMessagesEventsByIdErrors = {
+    /**
+     * Not Found
+     */
+    404: unknown;
+};
+
+export type GetApiV1ConversationMessagesEventsByIdResponses = {
+    /**
+     * OK
+     */
+    200: Array<ConversationMessageEventItemDto>;
+};
+
+export type GetApiV1ConversationMessagesEventsByIdResponse = GetApiV1ConversationMessagesEventsByIdResponses[keyof GetApiV1ConversationMessagesEventsByIdResponses];
+
+export type GetApiV1ConversationMessagesStreamByIdData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        from?: number;
+    };
+    url: '/api/v1/ConversationMessages/Stream/{id}';
+};
+
+export type GetApiV1ConversationMessagesStreamByIdResponses = {
+    /**
+     * OK
+     */
+    200: unknown;
+};
+
+export type PostApiV1ConversationMessagesByIdCancelData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/ConversationMessages/{id}/Cancel';
+};
+
+export type PostApiV1ConversationMessagesByIdCancelResponses = {
+    /**
+     * OK
+     */
+    200: unknown;
+};
+
+export type PostApiV1ConversationMessagesByIdDecideToolCallData = {
+    body: DecideToolCallDto;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/ConversationMessages/{id}/DecideToolCall';
+};
+
+export type PostApiV1ConversationMessagesByIdDecideToolCallResponses = {
+    /**
+     * OK
+     */
+    200: unknown;
+};
+
+export type PostApiV1ConversationsData = {
+    body: SendMessageDtoWritable;
+    path?: never;
+    query?: never;
+    url: '/api/v1/Conversations';
+};
+
+export type PostApiV1ConversationsResponses = {
+    /**
+     * OK
+     */
+    200: SendMessageResultDto;
+};
+
+export type PostApiV1ConversationsResponse = PostApiV1ConversationsResponses[keyof PostApiV1ConversationsResponses];
+
+export type PostApiV1ConversationsByIdSendMessageData = {
+    body: SendMessageDtoWritable;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/Conversations/{id}/SendMessage';
+};
+
+export type PostApiV1ConversationsByIdSendMessageResponses = {
+    /**
+     * OK
+     */
+    200: SendMessageResultDto;
+};
+
+export type PostApiV1ConversationsByIdSendMessageResponse = PostApiV1ConversationsByIdSendMessageResponses[keyof PostApiV1ConversationsByIdSendMessageResponses];
+
+export type GetApiV1ConversationsPagedListData = {
+    body?: never;
+    path?: never;
+    query: {
+        keyword?: string;
+        Page: number;
+        PageSize: number;
+        Sorting?: string;
+    };
+    url: '/api/v1/Conversations/PagedList';
+};
+
+export type GetApiV1ConversationsPagedListResponses = {
+    /**
+     * OK
+     */
+    200: ConversationItemDtoPagedResultDto;
+};
+
+export type GetApiV1ConversationsPagedListResponse = GetApiV1ConversationsPagedListResponses[keyof GetApiV1ConversationsPagedListResponses];
+
+export type DeleteApiV1ConversationsByIdData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/Conversations/{id}';
+};
+
+export type DeleteApiV1ConversationsByIdResponses = {
+    /**
+     * OK
+     */
+    200: unknown;
+};
+
+export type GetApiV1ConversationsByIdData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/Conversations/{id}';
+};
+
+export type GetApiV1ConversationsByIdErrors = {
+    /**
+     * Not Found
+     */
+    404: unknown;
+};
+
+export type GetApiV1ConversationsByIdResponses = {
+    /**
+     * OK
+     */
+    200: ConversationDetailDto;
+};
+
+export type GetApiV1ConversationsByIdResponse = GetApiV1ConversationsByIdResponses[keyof GetApiV1ConversationsByIdResponses];
+
+export type PutApiV1ConversationsByIdData = {
+    body: UpdateConversationDto;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/Conversations/{id}';
+};
+
+export type PutApiV1ConversationsByIdResponses = {
+    /**
+     * OK
+     */
+    200: unknown;
+};
+
+export type GetApiV1MemoriesPagedListData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * {"User":1, "Feedback":2, "Project":3, "Reference":4}
+         */
+        type?: MemoryType;
+        keyword?: string;
+        Page: number;
+        PageSize: number;
+        Sorting?: string;
+    };
+    url: '/api/v1/Memories/PagedList';
+};
+
+export type GetApiV1MemoriesPagedListResponses = {
+    /**
+     * OK
+     */
+    200: MemoryEntryItemDtoPagedResultDto;
+};
+
+export type GetApiV1MemoriesPagedListResponse = GetApiV1MemoriesPagedListResponses[keyof GetApiV1MemoriesPagedListResponses];
+
+export type DeleteApiV1MemoriesByIdData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/Memories/{id}';
+};
+
+export type DeleteApiV1MemoriesByIdResponses = {
+    /**
+     * OK
+     */
+    200: unknown;
+};
+
+export type PutApiV1MemoriesByIdData = {
+    body: UpdateMemoryEntryDto;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/Memories/{id}';
+};
+
+export type PutApiV1MemoriesByIdResponses = {
+    /**
+     * OK
+     */
+    200: unknown;
+};
 
 export type GetApiV1ModelProvidersPagedListData = {
     body?: never;
@@ -482,6 +1110,22 @@ export type PostApiV1ModelProvidersPullModelsResponses = {
 };
 
 export type PostApiV1ModelProvidersPullModelsResponse = PostApiV1ModelProvidersPullModelsResponses[keyof PostApiV1ModelProvidersPullModelsResponses];
+
+export type GetApiV1ModelProvidersModelOptionListData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/ModelProviders/ModelOptionList';
+};
+
+export type GetApiV1ModelProvidersModelOptionListResponses = {
+    /**
+     * OK
+     */
+    200: Array<ModelOptionItemDto>;
+};
+
+export type GetApiV1ModelProvidersModelOptionListResponse = GetApiV1ModelProvidersModelOptionListResponses[keyof GetApiV1ModelProvidersModelOptionListResponses];
 
 export type GetApiV1ToolPackagesPagedListData = {
     body?: never;

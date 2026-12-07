@@ -1,11 +1,16 @@
 namespace Cike.OS.Domain.Entities;
 
+/// <summary>
+/// 助手消息：一次处理过程（调用模型、调用工具、等待用户确认），见 docs/adr/0003。
+/// 过程中每次模型调用产生的完整消息作为 <see cref="Events"/> 追加保存，只追加、不改写、不删除。
+/// </summary>
 public class ConversationMessage : FullAuditedAggregateRoot<long>, IMultiTenant
 {
     public long TenantId { get; set; }
 
     public long ConversationId { get; private set; }
 
+    /// <summary>在会话内的序号，从 1 起按创建顺序递增。</summary>
     public long Sequence { get; private set; }
 
     public ConversationMessageStatus Status { get; private set; }
@@ -16,9 +21,57 @@ public class ConversationMessage : FullAuditedAggregateRoot<long>, IMultiTenant
 
     public string ModelName { get; private set; } = null!;
 
+    /// <summary>被哪条消息取代（重新生成后旧消息不再显示）；为空表示仍是有效的回复。</summary>
+    public long? SupersededByMessageId { get; private set; }
+
     public List<ConversationMessageEvent> Events { get; private set; } = [];
 
     private ConversationMessage()
     {
+    }
+
+    public static ConversationMessage Create(long conversationId, long sequence, long modelProviderId, string modelName)
+    {
+        return new ConversationMessage
+        {
+            ConversationId = conversationId,
+            Sequence = sequence,
+            Status = ConversationMessageStatus.InProgress,
+            ModelProviderId = modelProviderId,
+            ModelName = modelName,
+        };
+    }
+
+    /// <summary>模型要调用需要确认的工具，停下来等用户决定。</summary>
+    public void WaitForApproval()
+    {
+        Status = ConversationMessageStatus.WaitingApproval;
+    }
+
+    /// <summary>用户已做出决定，继续处理。</summary>
+    public void Resume()
+    {
+        Status = ConversationMessageStatus.InProgress;
+    }
+
+    public void Complete()
+    {
+        Status = ConversationMessageStatus.Completed;
+    }
+
+    public void Fail(string message)
+    {
+        Status = ConversationMessageStatus.Failed;
+        ErrorMessage = message;
+    }
+
+    public void Cancel()
+    {
+        Status = ConversationMessageStatus.Cancelled;
+    }
+
+    public void Supersede(long newMessageId)
+    {
+        SupersededByMessageId = newMessageId;
     }
 }

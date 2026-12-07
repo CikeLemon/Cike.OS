@@ -34,7 +34,7 @@ describe('providerFormToCreateDto', () => {
     const form = validForm()
     form.protocol = MODEL_PROVIDER_PROTOCOL.Anthropic
     form.version = '2023-06-01'
-    form.models = [newModelRow('claude-3', 'x')]
+    form.models = [newModelRow('claude-3', 'x', true)]
 
     expect(providerFormToCreateDto(form)).toEqual({
       name: '智谱',
@@ -42,7 +42,7 @@ describe('providerFormToCreateDto', () => {
       baseUrl: 'https://open.bigmodel.cn/api',
       apiKey: 'sk',
       setting: { type: MODEL_PROVIDER_PROTOCOL.Anthropic, version: '2023-06-01' },
-      models: [{ name: 'claude-3', description: 'x' }],
+      models: [{ name: 'claude-3', description: 'x', supportsImages: true }],
     })
     expect(providerFormToUpdateDto(form)).not.toHaveProperty('id')
   })

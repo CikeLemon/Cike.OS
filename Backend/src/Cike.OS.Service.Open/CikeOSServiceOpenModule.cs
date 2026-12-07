@@ -6,11 +6,14 @@ using Cike.Core.Modularity;
 using Cike.FluentValidation;
 using Cike.OS.Application;
 using Cike.OS.EntityFrameworkCore;
+using Cike.OS.Runtime;
 using Cike.OS.Service.Open.Swagger;
 using Cike.Security;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Options;
 using Microsoft.OpenApi;
 using System.Reflection;
 using System.Text.Json.Serialization;
@@ -77,6 +80,10 @@ public class CikeOSServiceOpenModule : CikeModule
         var maxUploadBytes = 50L * 1024 * 1024;
         context.Services.Configure<KestrelServerOptions>(options => options.Limits.MaxRequestBodySize = maxUploadBytes);
         context.Services.Configure<FormOptions>(options => options.MultipartBodyLengthLimit = maxUploadBytes);
+
+        // 运行时的技能根目录与技能包上传用的是同一个配置项
+        context.Services.PostConfigure<RuntimeOptions>(options =>
+            options.SkillStorageRoot = configuration["SkillStorage:RootPath"] ?? options.SkillStorageRoot);
     }
 
     public override async Task InitializeAsync(ApplicationInitializationContext context)
@@ -84,6 +91,24 @@ public class CikeOSServiceOpenModule : CikeModule
         await base.InitializeAsync(context);
 
         context.GetApplicationBuilder().UseMultiTenant();
+
+        // 会话文件：本地磁盘目录开放为 /files 静态访问。图片允许浏览器直接打开，其他类型一律按附件下载，
+        // 避免上传的网页类文件在站内被直接运行。
+        var runtimeOptions = context.GetApplicationBuilder().ApplicationServices.GetRequiredService<IOptions<RuntimeOptions>>().Value;
+        Directory.CreateDirectory(runtimeOptions.FileStorageRoot);
+        context.GetApplicationBuilder().UseStaticFiles(new StaticFileOptions
+        {
+            FileProvider = new PhysicalFileProvider(Path.GetFullPath(runtimeOptions.FileStorageRoot)),
+            RequestPath = LocalConversationFileStorage.RequestPath,
+            OnPrepareResponse = ctx =>
+            {
+                ctx.Context.Response.Headers.XContentTypeOptions = "nosniff";
+                if (ctx.Context.Response.ContentType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) != true)
+                {
+                    ctx.Context.Response.Headers.ContentDisposition = $"attachment; filename*=UTF-8''{Uri.EscapeDataString(Path.GetFileName(ctx.File.Name))}";
+                }
+            },
+        });
 
 #if DEBUG
         context.GetApplicationBuilder().UseCikeSwaggerUI("Cike.OS");

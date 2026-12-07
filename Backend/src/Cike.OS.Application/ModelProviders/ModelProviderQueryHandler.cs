@@ -42,4 +42,20 @@ public class ModelProviderQueryHandler(
             query.Result = provider?.Adapt<ModelProviderDetailDto>();
         }
     }
+
+    [LocalEventHandler]
+    public async Task GetModelOptionListAsync(GetModelOptionListQuery query, CancellationToken ct = default)
+    {
+        using (modelProviders.BeginAsNoTracking())
+        {
+            var providers = await modelProviders.ToListAsync(modelProviders.WithDetails(x => x.Models), ct);
+            query.Result = providers.SelectMany(provider => provider.Models, (provider, model) => new ModelOptionItemDto
+            {
+                ModelProviderId = provider.Id,
+                ProviderName = provider.Name,
+                ModelName = model.Name,
+                SupportsImages = model.SupportsImages,
+            }).ToList();
+        }
+    }
 }

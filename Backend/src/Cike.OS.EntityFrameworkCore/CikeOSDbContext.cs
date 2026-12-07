@@ -22,6 +22,20 @@ public class CikeOSDbContext : CikeDbContext<CikeOSDbContext>
 
     public virtual DbSet<UserTool> UserTools { get; set; }
 
+    public virtual DbSet<Conversation> Conversations { get; set; }
+
+    public virtual DbSet<ConversationMember> ConversationMembers { get; set; }
+
+    public virtual DbSet<ConversationMessage> ConversationMessages { get; set; }
+
+    public virtual DbSet<ConversationMessageEvent> ConversationMessageEvents { get; set; }
+
+    public virtual DbSet<ConversationFile> ConversationFiles { get; set; }
+
+    public virtual DbSet<MemoryEntry> MemoryEntries { get; set; }
+
+    public virtual DbSet<MemoryEntryRevision> MemoryEntryRevisions { get; set; }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);

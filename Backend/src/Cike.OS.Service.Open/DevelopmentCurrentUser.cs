@@ -8,7 +8,7 @@ namespace Cike.OS.Service.Open;
 /// </summary>
 public class DevelopmentCurrentUser : ICurrentUser
 {
-    public const string UserId = "dev-user";
+    public const string UserId = "1001";
 
     public string? Id => UserId;
 

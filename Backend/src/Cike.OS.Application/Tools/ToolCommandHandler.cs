@@ -16,7 +16,7 @@ public class ToolCommandHandler(
         var dto = command.Dto;
         await ValidateAsync(dto.ToolPackageId, dto.Code, dto.Name, null, ct);
 
-        var tool = Tool.Create(dto.ToolPackageId, dto.Code, dto.Name, dto.Description, dto.Type, dto.Parameters, dto.Setting);
+        var tool = Tool.Create(dto.ToolPackageId, dto.Code, dto.Name, dto.Description, dto.Type, dto.Parameters, dto.Setting, dto.RequiresApproval);
         await tools.InsertAsync(tool, cancellationToken: ct);
         command.Id = tool.Id;
     }
@@ -35,7 +35,7 @@ public class ToolCommandHandler(
         await ValidateAsync(tool.ToolPackageId, tool.Code, dto.Name, command.Id, ct);
 
         var replacedDirectory = tool.SkillPackageDirectory;
-        tool.Update(dto.Name, dto.Description, dto.Parameters, dto.Setting);
+        tool.Update(dto.Name, dto.Description, dto.Parameters, dto.Setting, dto.RequiresApproval);
         await tools.UpdateAsync(tool, cancellationToken: ct);
 
         if (replacedDirectory is not null && replacedDirectory != tool.SkillPackageDirectory)

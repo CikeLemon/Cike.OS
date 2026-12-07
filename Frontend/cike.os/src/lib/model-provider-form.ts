@@ -20,6 +20,8 @@ export interface ModelRow {
   key: number
   name: string
   description: string
+  /** 这个模型能不能看图。不支持时对话里不能给它发图片。 */
+  supportsImages: boolean
 }
 
 export interface ModelProviderForm {
@@ -34,8 +36,8 @@ export interface ModelProviderForm {
 
 let nextRowKey = 1
 
-export function newModelRow(name = '', description = ''): ModelRow {
-  return { key: nextRowKey++, name, description }
+export function newModelRow(name = '', description = '', supportsImages = false): ModelRow {
+  return { key: nextRowKey++, name, description, supportsImages }
 }
 
 export function createEmptyProviderForm(): ModelProviderForm {
@@ -61,7 +63,7 @@ export function providerDetailToForm(detail: ModelProviderDetailDto): ModelProvi
       ? detail.setting?.organization ?? ''
       : '',
     version: settingType === MODEL_PROVIDER_PROTOCOL.Anthropic ? detail.setting?.version ?? '' : '',
-    models: (detail.models ?? []).map(model => newModelRow(model.name ?? '', model.description ?? '')),
+    models: (detail.models ?? []).map(model => newModelRow(model.name ?? '', model.description ?? '', model.supportsImages ?? false)),
   }
 }
 
@@ -90,7 +92,7 @@ export function formToSetting(form: ModelProviderForm): ModelProviderSettingDto 
 }
 
 function formToModels(form: ModelProviderForm): ModelItemDto[] {
-  return form.models.map(model => ({ name: model.name, description: model.description }))
+  return form.models.map(model => ({ name: model.name, description: model.description, supportsImages: model.supportsImages }))
 }
 
 export function providerFormToCreateDto(form: ModelProviderForm): CreateModelProviderDto {
