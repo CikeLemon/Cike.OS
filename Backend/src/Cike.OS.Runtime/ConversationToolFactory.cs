@@ -32,8 +32,8 @@ public sealed class ConversationToolSet(IReadOnlyList<AIFunction> functions, str
 /// </summary>
 public interface IConversationToolFactory
 {
-    /// <summary>创建这一轮的工具。标了「调用前需确认」的工具包成需要审批的函数：模型要调用它时本次运行结束，等用户决定后再继续。</summary>
-    Task<ConversationToolSet> CreateAsync(IReadOnlyList<EnabledTool> tools, CancellationToken ct = default);
+    /// <summary>创建这一轮的工具。标了「调用前需确认」的工具包成需要审批的函数：模型要调用它时本次运行结束，等用户决定后再继续。每次工具调用结束时把耗时交给 onCalled。</summary>
+    Task<ConversationToolSet> CreateAsync(IReadOnlyList<EnabledTool> tools, Action<string, TimeSpan> onCalled, CancellationToken ct = default);
 }
 
 public sealed class ConversationToolFactory(IOptions<RuntimeOptions> options, ILogger<ConversationToolFactory> logger)
@@ -41,6 +41,7 @@ public sealed class ConversationToolFactory(IOptions<RuntimeOptions> options, IL
 {
     public async Task<ConversationToolSet> CreateAsync(
         IReadOnlyList<EnabledTool> tools,
+        Action<string, TimeSpan> onCalled,
         CancellationToken ct = default)
     {
         var functions = new List<AIFunction>();
@@ -92,7 +93,8 @@ public sealed class ConversationToolFactory(IOptions<RuntimeOptions> options, IL
                 "读取一个技能的 SKILL.md 正文。参数 skillName 是技能名称。"));
         }
 
-        return new ConversationToolSet(functions, string.Join(Environment.NewLine, skillNotes), clients);
+        // 每个函数都包一层计时，工具结果的耗时随事件保存
+        return new ConversationToolSet(functions.Select(x => new TimedAIFunction(x, onCalled)).ToList(), string.Join(Environment.NewLine, skillNotes), clients);
     }
 
     private static string LoadSkill(Dictionary<string, string> skills, string skillName)

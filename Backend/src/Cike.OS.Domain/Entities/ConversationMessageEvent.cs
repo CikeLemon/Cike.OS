@@ -16,13 +16,14 @@ public class ConversationMessageEvent : FullAuditedEntity<long>, IMultiTenant
 
     public IList<AIContent> Contents { get; private set; } = [];
 
+    /// <summary>产生这条事件的耗时（毫秒）：模型回复是那次模型调用的耗时，工具结果是那次工具调用的耗时；用户输入没有。</summary>
     public int? Duration { get; private set; }
 
     private ConversationMessageEvent()
     {
     }
 
-    public static ConversationMessageEvent Create(long messageId, int sequence, ChatRole role, IEnumerable<AIContent> contents)
+    public static ConversationMessageEvent Create(long messageId, int sequence, ChatRole role, IEnumerable<AIContent> contents, int? duration = null)
     {
         return new ConversationMessageEvent
         {
@@ -30,6 +31,7 @@ public class ConversationMessageEvent : FullAuditedEntity<long>, IMultiTenant
             Sequence = sequence,
             Role = role,
             Contents = contents.ToList(),
+            Duration = duration,
         };
     }
 }

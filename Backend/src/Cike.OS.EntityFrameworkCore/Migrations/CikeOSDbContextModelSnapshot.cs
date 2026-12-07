@@ -48,6 +48,9 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("IsDeleted");
 
+                    b.Property<long>("LastMessageSequence")
+                        .HasColumnType("bigint");
+
                     b.Property<string>("Summary")
                         .HasColumnType("longtext");
 
@@ -71,11 +74,6 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
                         .HasColumnName("UpdatedBy")
                         .HasComment("UpdatedBy");
 
-                    b.Property<string>("UserId")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("varchar(64)");
-
                     b.HasKey("Id");
 
                     b.HasIndex("CreatedBy");
@@ -85,8 +83,6 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
                     b.HasIndex("TenantId");
 
                     b.HasIndex("UpdatedBy");
-
-                    b.HasIndex("TenantId", "UserId");
 
                     b.ToTable("Conversations", (string)null);
                 });
@@ -232,6 +228,11 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
                     b.Property<long>("Id")
                         .HasColumnType("bigint");
 
+                    b.Property<DateTime>("CompletedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime(6)")
+                        .HasDefaultValueSql("'1970-01-01 00:00:00'");
+
                     b.Property<string>("ConcurrencyStamp")
                         .IsConcurrencyToken()
                         .IsRequired()
@@ -269,7 +270,9 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
                         .HasColumnType("bigint");
 
                     b.Property<long>("Sequence")
-                        .HasColumnType("bigint");
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValueSql("0");
 
                     b.Property<int>("Status")
                         .HasColumnType("int");
@@ -299,7 +302,8 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
 
                     b.HasIndex("UpdatedBy");
 
-                    b.HasIndex("ConversationId", "Sequence");
+                    b.HasIndex("ConversationId", "Sequence")
+                        .IsUnique();
 
                     b.HasIndex("TenantId", "Status");
 

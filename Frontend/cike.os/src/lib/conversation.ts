@@ -110,6 +110,8 @@ export interface ToolCallView {
   /** 工具结果；还没有结果时为 undefined。 */
   result?: unknown
   hasResult: boolean
+  /** 这次工具调用的耗时（毫秒），随结果一起保存；还没有结果时没有。 */
+  duration?: number | null
 }
 
 export function textOf(contents: RawContent[] | null | undefined): string {
@@ -162,12 +164,25 @@ export function toolCallsOf(events: ConversationMessageEventItemDto[]): ToolCall
         if (call) {
           call.result = content.result
           call.hasResult = true
+          call.duration = event.duration
         }
       }
     }
   }
 
   return calls
+}
+
+/** 把毫秒写成给人看的耗时：不足一秒写毫秒，否则保留一位小数写秒；没有耗时时返回空串。 */
+export function formatDuration(milliseconds?: number | null): string {
+  if (typeof milliseconds !== 'number' || milliseconds <= 0) return ''
+  return milliseconds < 1000 ? `${milliseconds} 毫秒` : `${(milliseconds / 1000).toFixed(1)} 秒`
+}
+
+/** 一条消息里模型与工具各次调用的耗时合计（毫秒）；一次都没记到时为 null。 */
+export function elapsedOf(events: ConversationMessageEventItemDto[]): number | null {
+  const durations = events.map(event => event.duration).filter((duration): duration is number => typeof duration === 'number')
+  return durations.length === 0 ? null : durations.reduce((sum, duration) => sum + duration, 0)
 }
 
 /** 页面里的一条助手消息：已保存的事件加上正在生成的文字。 */

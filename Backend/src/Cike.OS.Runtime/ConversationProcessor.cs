@@ -168,17 +168,19 @@ public sealed class ConversationProcessor(
     private async Task RunAsync(ConversationMessage message, Conversation conversation, ChatMessage input, CancellationToken ct)
     {
         var provider = await modelProviders.GetAsync(message.ModelProviderId, ct);
-        using var chatClient = new FileContentChatClient(
-            chatClientFactory.Create(provider.Protocol, provider.BaseUrl, provider.ApiKey, message.ModelName), fileContentBuilder);
-
-        var tools = await toolLoader.LoadAsync(conversation.UserId, ct);
-        await using var toolSet = await toolFactory.CreateAsync(tools, ct);
-
         _state = NewState(message);
+        using var chatClient = new FileContentChatClient(
+            new TimingChatClient(chatClientFactory.Create(provider.Protocol, provider.BaseUrl, provider.ApiKey, message.ModelName), _state), fileContentBuilder);
+
+        // 工具与记忆都按会话的创建人隔离
+        var userId = conversation.CreatedBy.ToString();
+        var tools = await toolLoader.LoadAsync(userId, ct);
+        await using var toolSet = await toolFactory.CreateAsync(tools, _state.RecordToolCall, ct);
+
         var history = new ConversationChatHistoryProvider(events, messages, conversation, _state, StoredAsync);
 
         var query = input.Contents.OfType<TextContent>().Select(x => x.Text).FirstOrDefault(x => !string.IsNullOrWhiteSpace(x)) ?? string.Empty;
-        var memory = new MemoryContextProvider(conversation.UserId, query, memoryEntryStore, memoryRecall,
+        var memory = new MemoryContextProvider(userId, query, memoryEntryStore, memoryRecall,
             options.Value.ResidentMemoryLimit, options.Value.RecallTopK, DateTime.Now, logger);
 
         var instructions = string.Join(Environment.NewLine + Environment.NewLine,
@@ -286,7 +288,7 @@ public sealed class ConversationProcessor(
     private Task StoredAsync(ConversationMessageEvent created)
     {
         notifier.Publish(new ConversationNotification(created.ConversationMessageId, 0, ConversationNotificationType.Event,
-            System.Text.Json.JsonSerializer.Serialize(new ConversationEventDto(created.Sequence, created.Role.Value, created.Contents), JsonHelper.WebOptions)));
+            System.Text.Json.JsonSerializer.Serialize(new ConversationEventDto(created.Sequence, created.Role.Value, created.Contents, created.Duration), JsonHelper.WebOptions)));
         return Task.CompletedTask;
     }
 
@@ -311,4 +313,4 @@ public sealed class ConversationProcessor(
 }
 
 /// <summary>推给前端的一条已保存事件。</summary>
-public sealed record ConversationEventDto(int Sequence, string Role, IList<AIContent> Contents);
+public sealed record ConversationEventDto(int Sequence, string Role, IList<AIContent> Contents, int? Duration);

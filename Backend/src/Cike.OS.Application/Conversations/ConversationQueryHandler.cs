@@ -9,7 +9,7 @@ public class ConversationQueryHandler(
     IReadOnlyRepository<ConversationMessageEvent, long> events,
     ICurrentUser currentUser)
 {
-    private string UserId => currentUser.Id ?? throw new UserFriendlyException("当前没有登录用户。");
+    private long UserId => currentUser.GetUserId();
 
     [LocalEventHandler]
     public async Task GetPagedListAsync(GetConversationPagedListQuery query, CancellationToken ct = default)
@@ -18,7 +18,7 @@ public class ConversationQueryHandler(
         {
             var keyword = query.Keyword;
             var (total, list) = await conversations.GetPagedListAsync(query.Paging,
-                x => x.UserId == UserId && (keyword == null || x.Title.Contains(keyword)), ct);
+                x => x.CreatedBy == UserId && (keyword == null || x.Title.Contains(keyword)), ct);
 
             var items = list.Adapt<List<ConversationItemDto>>();
             var conversationIds = list.Select(x => x.Id).ToList();
@@ -49,7 +49,7 @@ public class ConversationQueryHandler(
         using (events.BeginAsNoTracking())
         {
             var conversation = (await conversations.ToListAsync(conversations.GetQueryable().Where(x => x.Id == query.Id), ct))
-                .FirstOrDefault(x => x.UserId == UserId);
+                .FirstOrDefault(x => x.CreatedBy == UserId);
             if (conversation is null)
             {
                 return;
@@ -73,6 +73,7 @@ public class ConversationQueryHandler(
                 Sequence = x.Sequence,
                 Role = x.Role.Value,
                 Contents = x.Contents,
+                Duration = x.Duration,
             }).ToList();
 
             // 事件按所属消息分组

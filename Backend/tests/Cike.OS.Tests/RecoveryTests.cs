@@ -21,11 +21,11 @@ public class RecoveryTests(ServiceOpenTestHost host) : IClassFixture<ServiceOpen
         {
             var conversations = scope.ServiceProvider.GetRequiredService<IRepository<Conversation, long>>();
             var messages = scope.ServiceProvider.GetRequiredService<IRepository<ConversationMessage, long>>();
-            var conversation = Conversation.Create("recovery-user", "被中断的会话");
+            var conversation = Conversation.Create("被中断的会话");
             await conversations.InsertAsync(conversation);
 
-            var interrupted = ConversationMessage.Create(conversation.Id, 1, 1, "glm-4");
-            var waiting = ConversationMessage.Create(conversation.Id, 2, 1, "glm-4");
+            var interrupted = ConversationMessage.Create(conversation.Id, 1, "glm-4");
+            var waiting = ConversationMessage.Create(conversation.Id, 1, "glm-4");
             waiting.WaitForApproval();
             await messages.InsertManyAsync([interrupted, waiting]);
             await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().CommitAsync();
@@ -43,7 +43,13 @@ public class RecoveryTests(ServiceOpenTestHost host) : IClassFixture<ServiceOpen
 
         Assert.Equal(ConversationMessageStatus.Failed, failed!.Status);
         Assert.Contains("服务重启", failed.ErrorMessage);
-        // 等待确认的消息不受影响：用户仍然可以提交决定
+        Assert.NotEqual(ConversationMessage.NotCompleted, failed.CompletedAt);
+        // 等待确认的消息不受影响：用户仍然可以提交决定；它还没有结束，完成时间仍是初始值
         Assert.Equal(ConversationMessageStatus.WaitingApproval, kept!.Status);
+        Assert.Equal(ConversationMessage.NotCompleted, kept.CompletedAt);
+
+        // 消息序号由数据库在会话内顺序分配
+        Assert.Equal(1, failed.Sequence);
+        Assert.Equal(2, kept.Sequence);
     }
 }

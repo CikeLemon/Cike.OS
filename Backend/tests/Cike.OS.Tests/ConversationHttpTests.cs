@@ -63,6 +63,11 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
         // 第二次调用模型时，历史里有第一轮的用户消息与助手回复
         Assert.Contains(host.ChatFactory.Requests, request => RequestText(request).Contains("第一问") && RequestText(request).Contains("第一次回复"));
         Assert.Equal(2, detail.Messages.Count);
+
+        // 消息序号在会话内从 1 递增，由数据库分配；模型回复的事件带这次模型调用的耗时
+        Assert.Equal([1L, 2L], detail.Messages.Select(x => x.Sequence).ToList());
+        Assert.All(detail.Messages.Select(x => x.Events[^1]), x => Assert.NotNull(x.Duration));
+        Assert.Null(detail.Messages[0].Events[0].Duration);
     }
 
     private static string RequestText(IList<ChatMessage> request) =>
@@ -262,6 +267,11 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
         var toolResult = Assert.Single(events[2].Contents.OfType<FunctionResultContent>());
         Assert.Equal("call-plain", toolResult.CallId);
         Assert.Equal("普通工具执行完了。", Assert.Single(events[3].Contents.OfType<TextContent>()).Text);
+
+        // 模型回复记模型调用的耗时，工具结果记工具调用的耗时，用户输入没有
+        Assert.NotNull(events[1].Duration);
+        Assert.NotNull(events[2].Duration);
+        Assert.Null(events[0].Duration);
     }
 
     [Fact]

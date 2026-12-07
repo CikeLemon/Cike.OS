@@ -19,7 +19,7 @@ public class ConversationCommandHandler(
     ILocalEventBus eventBus,
     ICurrentUser currentUser)
 {
-    private string UserId => currentUser.Id ?? throw new UserFriendlyException("当前没有登录用户。");
+    private long UserId => currentUser.GetUserId();
 
     [LocalEventHandler]
     public async Task CreateAsync(CreateConversationCommand command, CancellationToken ct = default)
@@ -27,7 +27,7 @@ public class ConversationCommandHandler(
         var dto = command.Dto;
         await ValidateAsync(dto, ct);
 
-        var conversation = Conversation.Create(UserId, TitleOf(dto));
+        var conversation = Conversation.Create(TitleOf(dto));
         await conversations.InsertAsync(conversation, cancellationToken: ct);
         command.Result = await SendAsync(conversation, dto, ct);
     }
@@ -106,9 +106,7 @@ public class ConversationCommandHandler(
             }
         }
 
-        var lastSequence = await messages.ToListAsync(
-            messages.GetQueryable().Where(x => x.ConversationId == conversation.Id).Select(x => (long?)x.Sequence), ct);
-        var message = ConversationMessage.Create(conversation.Id, (lastSequence.Max() ?? 0L) + 1L, dto.ModelProviderId, dto.ModelName);
+        var message = ConversationMessage.Create(conversation.Id, dto.ModelProviderId, dto.ModelName);
         await messages.InsertAsync(message, cancellationToken: ct);
 
         var contents = new List<AIContent>();
@@ -173,7 +171,7 @@ public class ConversationCommandHandler(
     private async Task<Conversation> FindOwnedAsync(long id, CancellationToken ct)
     {
         var conversation = await conversations.GetAsync(id, ct);
-        return conversation is null || conversation.UserId != UserId
+        return conversation is null || conversation.CreatedBy != UserId
             ? throw new UserFriendlyException("会话不存在。")
             : conversation;
     }

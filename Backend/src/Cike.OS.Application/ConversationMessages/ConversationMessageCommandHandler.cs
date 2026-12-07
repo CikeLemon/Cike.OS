@@ -15,7 +15,7 @@ public class ConversationMessageCommandHandler(
     ILocalEventBus eventBus,
     ICurrentUser currentUser)
 {
-    private string UserId => currentUser.Id ?? throw new UserFriendlyException("当前没有登录用户。");
+    private long UserId => currentUser.GetUserId();
 
     [LocalEventHandler]
     public async Task CancelAsync(CancelMessageCommand command, CancellationToken ct = default)
@@ -64,7 +64,7 @@ public class ConversationMessageCommandHandler(
     private async Task<ConversationMessage> FindOwnedAsync(long id, CancellationToken ct)
     {
         var message = await messages.FindAsync(id, ct);
-        if (message is null || await conversations.GetCountAsync(x => x.Id == message.ConversationId && x.UserId == UserId, ct) == 0)
+        if (message is null || await conversations.GetCountAsync(x => x.Id == message.ConversationId && x.CreatedBy == UserId, ct) == 0)
         {
             throw new UserFriendlyException("消息不存在。");
         }

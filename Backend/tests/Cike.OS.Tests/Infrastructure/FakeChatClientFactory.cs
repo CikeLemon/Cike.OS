@@ -145,13 +145,13 @@ public sealed class FakeEmbeddingGenerator : IEmbeddingGenerator<string, Embeddi
 /// </summary>
 public sealed class FakeConversationToolFactory(IConversationToolFactory inner) : IConversationToolFactory
 {
-    public async Task<ConversationToolSet> CreateAsync(IReadOnlyList<EnabledTool> tools, CancellationToken ct = default)
+    public async Task<ConversationToolSet> CreateAsync(IReadOnlyList<EnabledTool> tools, Action<string, TimeSpan> onCalled, CancellationToken ct = default)
     {
-        var set = await inner.CreateAsync(tools, ct);
+        var set = await inner.CreateAsync(tools, onCalled, ct);
         var confirm = AIFunctionFactory.Create(() => "已执行", "confirm_action", "一个需要用户确认后才能执行的操作");
         var plain = AIFunctionFactory.Create(() => "普通结果", "plain_action", "一个不需要确认的操作");
         return new ConversationToolSet(
-            [.. set.Functions, new ApprovalRequiredAIFunction(confirm), plain],
+            [.. set.Functions, new TimedAIFunction(new ApprovalRequiredAIFunction(confirm), onCalled), new TimedAIFunction(plain, onCalled)],
             set.Instructions,
             []);
     }

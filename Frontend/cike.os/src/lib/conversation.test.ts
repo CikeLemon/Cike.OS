@@ -6,7 +6,9 @@ import {
   assistantEvents,
   chatMessageFromDto,
   composerToSendDto,
+  elapsedOf,
   filesOf,
+  formatDuration,
   hasAssistantPart,
   hasUserPart,
   mergeEvent,
@@ -53,6 +55,29 @@ describe('内容解析', () => {
       { callId: 'c1', name: 'search', arguments: { q: 'a' }, result: 'ok', hasResult: true },
       { callId: 'c2', name: 'search', arguments: { q: 'b' }, hasResult: false },
     ])
+  })
+
+  it('工具结果带来的耗时随调用配对；没有耗时的调用不带这个字段', () => {
+    const events = [
+      event(1, 'assistant', [{ $type: 'functionCall', callId: 'c1', name: 'search', arguments: {} }]),
+      { ...event(2, 'tool', [{ $type: 'functionResult', callId: 'c1', result: 'ok' }]), duration: 820 },
+    ]
+
+    expect(toolCallsOf(events)[0].duration).toBe(820)
+    expect(formatDuration(toolCallsOf(events)[0].duration)).toBe('820 毫秒')
+  })
+
+  it('耗时不足一秒写毫秒，否则保留一位小数写秒；没有耗时不显示', () => {
+    expect(formatDuration(undefined)).toBe('')
+    expect(formatDuration(null)).toBe('')
+    expect(formatDuration(0)).toBe('')
+    expect(formatDuration(999)).toBe('999 毫秒')
+    expect(formatDuration(1234)).toBe('1.2 秒')
+  })
+
+  it('消息的耗时是各次模型与工具调用耗时之和，没有记录时为 null', () => {
+    expect(elapsedOf([event(1, 'user', []), event(2, 'assistant', [])])).toBeNull()
+    expect(elapsedOf([{ ...event(2, 'assistant', []), duration: 1500 }, { ...event(3, 'tool', []), duration: 500 }])).toBe(2000)
   })
 
   it('相对地址拼上接口根地址，完整地址原样返回', () => {

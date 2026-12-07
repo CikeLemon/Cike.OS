@@ -9,7 +9,7 @@ public class ConversationMessageQueryHandler(
     IReadOnlyRepository<ConversationMessageEvent, long> events,
     ICurrentUser currentUser)
 {
-    private string UserId => currentUser.Id ?? throw new UserFriendlyException("当前没有登录用户。");
+    private long UserId => currentUser.GetUserId();
 
     [LocalEventHandler]
     public async Task GetEventsAsync(GetMessageEventsQuery query, CancellationToken ct = default)
@@ -19,7 +19,7 @@ public class ConversationMessageQueryHandler(
         using (events.BeginAsNoTracking())
         {
             var message = await messages.FindAsync(query.Id, ct);
-            if (message is null || await conversations.GetCountAsync(x => x.Id == message.ConversationId && x.UserId == UserId, ct) == 0)
+            if (message is null || await conversations.GetCountAsync(x => x.Id == message.ConversationId && x.CreatedBy == UserId, ct) == 0)
             {
                 return;
             }
@@ -32,6 +32,7 @@ public class ConversationMessageQueryHandler(
                 Sequence = x.Sequence,
                 Role = x.Role.Value,
                 Contents = x.Contents,
+                Duration = x.Duration,
             }).ToList();
             query.Status = message.Status;
         }

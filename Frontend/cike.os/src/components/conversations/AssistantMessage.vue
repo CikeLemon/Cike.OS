@@ -5,6 +5,8 @@ import { Button } from '@/components/ui/button'
 import {
   MESSAGE_STATUS,
   assistantEvents,
+  elapsedOf,
+  formatDuration,
   pendingApprovalCalls,
   textOf,
   toolCallsOf,
@@ -31,6 +33,7 @@ const emit = defineEmits<{
 const events = computed(() => assistantEvents(props.message))
 const text = computed(() => textOf(events.value.flatMap(event => event.contents ?? [])))
 const toolCalls = computed(() => toolCallsOf(events.value))
+const elapsed = computed(() => (props.message.status === MESSAGE_STATUS.Completed ? formatDuration(elapsedOf(events.value)) : ''))
 const pendingIds = computed(() => new Set(pendingApprovalCalls(props.message).map(call => call.callId)))
 
 const isBusy = computed(() => props.message.status === MESSAGE_STATUS.InProgress)
@@ -67,6 +70,7 @@ const isThinking = computed(() => isBusy.value && !text.value && !props.message.
       这次回复失败了{{ message.errorMessage ? `：${message.errorMessage}` : '。' }}
     </p>
     <p v-else-if="message.status === MESSAGE_STATUS.Cancelled" class="text-muted-foreground text-xs">已停止生成。</p>
+    <p v-else-if="elapsed" class="text-muted-foreground text-xs">耗时 {{ elapsed }}</p>
 
     <!-- 失败或已停止的回复没有文字可复制，但可以重新生成 -->
     <div v-if="(message.status === MESSAGE_STATUS.Completed && text) || canRegenerate" class="flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">

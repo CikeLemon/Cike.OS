@@ -19,6 +19,9 @@
 - 新用例 → Application 定义 Command/Query、Validator 与 `[LocalEventHandler]` Handler，Contracts 仅保留对外 DTO；通过 `ILocalEventBus.PublishAsync` 执行，不增加转发 AppService
 - **AI 运行时代码 → `Cike.OS.Runtime`**（独立类库：Application 依赖它，它依赖 Domain / Memory / Caching / Vector，不依赖 Application / EF）。可替换的外部依赖一律抽接口，测试用假实现替换，不碰真模型 / Milvus / MCP。对话运行时的接缝：`IConversationProcessor`（处理一条助手消息：模型循环、工具、保存事件、等待确认、停止）、`IChatClientFactory`（按协议建 `IChatClient`）、`IEnabledToolLoader` / `IConversationToolFactory`（用户启用的工具 → 模型可调用的函数）、`IConversationEventNotifier`（进程内 SSE 通知）、`IConversationFileStorage`（会话文件落盘与访问地址）。运行时约定（2026-12-05 实测）：
   - 一条助手消息 = 一次处理过程，它的事件里**第一条是用户输入**（`role = user`），其后才是模型的回复、工具调用与结果（ADR 0003）；事件只追加，由自定义 `ChatHistoryProvider` 在每次模型调用后写入，所以要打开 `ChatClientAgentOptions.RequirePerServiceCallChatHistoryPersistence`。
+  - **会话属于创建它的用户**：所有权判断统一用审计字段 `Conversation.CreatedBy`（long）与 `ICurrentUser.Id` 解析出的用户 Id 比较（`currentUser.GetUserId()`），会话上不另设 UserId；`ConversationMember` 表保留、当前不写数据。
+  - **消息序号 `ConversationMessage.Sequence` 由数据库触发器分配**（ADR 0004）：程序不计算、不赋值，EF 配成插入时生成并回读；测试库（SQLite）由 `SqliteConversationSequenceInterceptor` 按同一规则分配。
+  - **事件耗时**：模型回复事件记那次模型调用的耗时（`TimingChatClient` 包在最里层计时），工具结果事件记那次工具调用的耗时（`TimedAIFunction` 包一层，按工具名排队、按调用 Id 对上）；都存在 `ConversationMessageEvent.Duration`（毫秒）。
   - **需要用户确认的工具用 MAF 自带的审批流**：工具包成 `ApprovalRequiredAIFunction`，模型发出调用时本次运行结束、消息进入「等待确认」；用户决定后带着 `ToolApprovalResponseContent` 从已保存的历史重新运行。不要自建「进程内阻塞等待」——那会在等用户期间一直占着作用域与数据库事务。因为每次运行都从数据库重建历史、没有跨请求的会话对象，必须设 `DisableApprovalResponseBinding = true`，否则框架因为没有登记过请求而把用户的决定当成无效。事件里只存 `FunctionCallContent`，不存审批请求与答复。
   - 一个工具连不上不能让整条回复失败：跳过它并在给模型的说明里注明（`ConversationToolFactory`）。
   - 向量索引只是召回用的派生数据：`MemoryVectorIndex` 的写入在向量服务不可用时只记警告，`MemoryContextProvider` 的召回失败也只记警告，回复照常进行。
@@ -40,7 +43,7 @@
   | 查询请求（筛选字段多时才建） | `GetXxxListRequestDto` / `GetXxxPagedListRequestDto` | `PagedAndSortedResultRequest` |
 
   裸 `XxxDto` 禁止；Query 类名跟功能词（`GetXxxDetailQuery`）。**输出 DTO 只放消费方实际读到的字段**（改字段前逐个接口查前端手写代码读了什么，没读的干掉，列表不复用详情）；需要外发软删标记才 `FullAuditedEntityDto<long>`，只要 Id 的轻量选项用 `EntityDto<long>`；输入 Dto 与非实体结果 Dto 平铺。一类型一文件，文件名随类名。先例：`ToolPackageItemDto`（无 Readme / 分类 Id）/ `ToolPackageDetailDto`、`ToolItemDto`（参数只给 `ParameterCount`）/ `ToolDetailDto`、内嵌子实体 `AgentToolItemDto` / `ModelItemDto`（平铺）。分页：参数用 `PagedAndSortedResultRequest` 对象承载（端点 `[AsParameters]` 绑定，Query 形如 `GetTagPagedListQuery(string? Keyword, PagedAndSortedResultRequest Paging)`），少量筛选字段平铺、字段多时才建继承它的 `GetXxxPagedListRequestDto`；返回 `PagedResultDto<T>`，不自己造分页形状。
-- 新实体映射 → `EntityFrameworkCore/EntityConfigurations/`（按聚合域分组文件：Model / Tool / UserTool / Conversation / Memory 五组，每组文件内逐实体一个 `IEntityTypeConfiguration<T>` 配置类；索引一律非唯一——唯一约束与软删共存会误伤重建；JSON 列的值转换器统一走 `ValueConverters/JsonValueConverter.cs`，序列化选项走 `Domain.Shared/Json/JsonHelper`）。框架只给 `DbContext` 上声明了 `DbSet` 的实体注册默认仓储，新实体记得加 `DbSet`。会话实体里 `ChatRole` 与 `IList<AIContent>` 不能直接映射：前者用值转换存它的字符串值，后者用 JSON 值转换（先例 `ConversationEntityConfigurations`）。
+- 新实体映射 → `EntityFrameworkCore/EntityConfigurations/`（按聚合域分组文件：Model / Tool / UserTool / Conversation / Memory 五组，每组文件内逐实体一个 `IEntityTypeConfiguration<T>` 配置类；索引一律非唯一——唯一约束与软删共存会误伤重建（例外由用户定：`ConversationMessages (ConversationId, Sequence)` 唯一，见 ADR 0004）；JSON 列的值转换器统一走 `ValueConverters/JsonValueConverter.cs`，序列化选项走 `Domain.Shared/Json/JsonHelper`）。框架只给 `DbContext` 上声明了 `DbSet` 的实体注册默认仓储，新实体记得加 `DbSet`。会话实体里 `ChatRole` 与 `IList<AIContent>` 不能直接映射：前者用值转换存它的字符串值，后者用 JSON 值转换（先例 `ConversationEntityConfigurations`）。
 - 聚合内的一级子集合用通用仓储的预加载即可（见下方 DDD 编码约定）；只有先例确认通用仓储不够用时才写自定义仓储：接口 `Domain/Repositories/`，实现 `EntityFrameworkCore/Repositories/`
 
 ## DDD 编码约定

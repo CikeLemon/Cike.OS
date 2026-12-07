@@ -77,6 +77,7 @@ export type ConversationMessageEventItemDto = {
     sequence?: number;
     role?: string | null;
     contents?: Array<AiContent | CodeInterpreterToolCallContent | CodeInterpreterToolResultContent | DataContent | ErrorContent | FunctionCallContent | FunctionResultContent | HostedFileContent | HostedVectorStoreContent | ImageGenerationToolCallContent | ImageGenerationToolResultContent | InputRequestContent | InputResponseContent | McpServerToolCallContent | McpServerToolResultContent | TextContent | TextReasoningContent | ToolApprovalRequestContent | ToolApprovalResponseContent | ToolCallContent | ToolResultContent | UriContent | UsageContent | WebSearchToolCallContent | WebSearchToolResultContent> | null;
+    duration?: number | null;
 };
 
 export type ConversationMessageItemDto = {
@@ -680,6 +681,7 @@ export type ConversationMessageEventItemDtoWritable = {
     sequence?: number;
     role?: string | null;
     contents?: Array<AiContent | CodeInterpreterToolCallContentWritable | CodeInterpreterToolResultContentWritable | DataContent | ErrorContent | FunctionCallContent | FunctionResultContent | HostedFileContent | HostedVectorStoreContent | ImageGenerationToolCallContent | ImageGenerationToolResultContentWritable | InputRequestContentWritable | InputResponseContentWritable | McpServerToolCallContent | McpServerToolResultContentWritable | TextContent | TextReasoningContent | ToolApprovalRequestContentWritable | ToolApprovalResponseContentWritable | ToolCallContent | ToolResultContent | UriContent | UsageContent | WebSearchToolCallContent | WebSearchToolResultContentWritable> | null;
+    duration?: number | null;
 };
 
 export type ConversationMessageItemDtoWritable = {

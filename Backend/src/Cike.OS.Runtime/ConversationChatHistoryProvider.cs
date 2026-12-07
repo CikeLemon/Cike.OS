@@ -60,11 +60,23 @@ internal sealed class ConversationChatHistoryProvider(
                 continue;
             }
 
-            var created = ConversationMessageEvent.Create(state.MessageId, state.NextSequence, message.Role, contents);
+            var created = ConversationMessageEvent.Create(state.MessageId, state.NextSequence, message.Role, contents, DurationOf(message.Role, contents));
             await events.InsertAsync(created, cancellationToken: cancellationToken);
             state.Stored.Add(created);
             await onStored(created);
         }
+    }
+
+    /// <summary>模型回复记这次模型调用的耗时，工具结果记那次工具调用的耗时；用户输入没有耗时。</summary>
+    private int? DurationOf(ChatRole role, List<AIContent> contents)
+    {
+        if (role == ChatRole.Assistant)
+        {
+            return state.LastModelCallDuration;
+        }
+
+        var durations = contents.OfType<FunctionResultContent>().Select(x => state.TakeToolCallDuration(x.CallId)).Where(x => x.HasValue).ToList();
+        return durations.Count == 0 ? null : durations.Sum();
     }
 
     /// <summary>事件里记模型发出的工具调用本身；框架把它包装成的审批请求、用户给出的答复都不进事件。</summary>

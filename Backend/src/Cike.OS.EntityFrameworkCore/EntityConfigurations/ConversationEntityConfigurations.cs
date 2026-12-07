@@ -15,12 +15,9 @@ public class ConversationConfiguration : IEntityTypeConfiguration<Conversation>
         builder.Property(x => x.Id).ValueGeneratedNever();
 
         builder.Property(x => x.Title).HasMaxLength(256).IsRequired();
-        builder.Property(x => x.UserId).HasMaxLength(64).IsRequired();
         builder.Property(x => x.Summary).HasColumnType("longtext");
 
         builder.HasMany(x => x.Members).WithOne().HasForeignKey(x => x.ConversationId).OnDelete(DeleteBehavior.Cascade);
-
-        builder.HasIndex(x => new { x.TenantId, x.UserId });
     }
 }
 
@@ -48,9 +45,14 @@ public class ConversationMessageConfiguration : IEntityTypeConfiguration<Convers
         builder.Property(x => x.ModelName).HasMaxLength(128).IsRequired();
         builder.Property(x => x.ErrorMessage).HasMaxLength(1024);
 
+        // 序号由数据库触发器分配（见 docs/adr/0004）：插入时不写这一列，插入后回读
+        builder.Property(x => x.Sequence).ValueGeneratedOnAdd().HasDefaultValueSql("0");
+        builder.Property(x => x.CompletedAt).HasDefaultValueSql("'1970-01-01 00:00:00'");
+
         builder.HasMany(x => x.Events).WithOne().HasForeignKey(x => x.ConversationMessageId).OnDelete(DeleteBehavior.Cascade);
 
-        builder.HasIndex(x => new { x.ConversationId, x.Sequence });
+        // 同一会话内序号不重复：触发器已按会话串行分配，唯一索引只是最后一道防线
+        builder.HasIndex(x => new { x.ConversationId, x.Sequence }).IsUnique();
         builder.HasIndex(x => new { x.TenantId, x.Status });
     }
 }

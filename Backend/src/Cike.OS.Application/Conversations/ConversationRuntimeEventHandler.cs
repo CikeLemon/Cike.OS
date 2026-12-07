@@ -51,6 +51,8 @@ public class ConversationRuntimeEventHandler(
     public Task DeleteFilesAsync(ConversationDeletedEvent evt, CancellationToken ct = default) =>
         fileStorage.DeleteConversationAsync(evt.StoragePaths, ct);
 
+    /// <summary>会话属于创建它的用户；记忆条目按字符串用户 Id 归属。</summary>
     private async Task<string> OwnerOfAsync(long conversationId, CancellationToken ct) =>
-        (await conversations.ToListAsync(conversations.GetQueryable().Where(x => x.Id == conversationId).Select(x => x.UserId), ct)).FirstOrDefault() ?? string.Empty;
+        (await conversations.ToListAsync(conversations.GetQueryable().Where(x => x.Id == conversationId).Select(x => (long?)x.CreatedBy), ct))
+        .FirstOrDefault()?.ToString() ?? string.Empty;
 }

@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { ChevronRight, CircleCheck, CircleX, LoaderCircle } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
-import type { ToolCallView } from '@/lib/conversation'
+import { formatDuration, type ToolCallView } from '@/lib/conversation'
 
 const props = defineProps<{
   call: ToolCallView
@@ -30,6 +30,8 @@ const status = computed(() => {
   return { label: '已完成', icon: CircleCheck, spinning: false }
 })
 
+const durationText = computed(() => (props.call.hasResult ? formatDuration(props.call.duration) : ''))
+
 const argumentsText = computed(() => JSON.stringify(props.call.arguments, null, 2))
 const resultText = computed(() => {
   const result = props.call.result
@@ -50,7 +52,7 @@ const resultText = computed(() => {
       <span class="min-w-0 flex-1 truncate" :title="call.name">{{ call.name }}</span>
       <span class="text-muted-foreground flex shrink-0 items-center gap-1 text-xs">
         <component :is="status.icon" :class="['size-3.5', status.spinning && 'animate-spin']" />
-        {{ status.label }}
+        {{ status.label }}<template v-if="durationText"> · {{ durationText }}</template>
       </span>
     </button>
 
