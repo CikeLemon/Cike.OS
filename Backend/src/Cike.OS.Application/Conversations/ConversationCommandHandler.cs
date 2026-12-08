@@ -1,7 +1,6 @@
 using Cike.OS.Application.Conversations.Commands;
 using Cike.OS.Application.Conversations.Runtime;
 using Cike.OS.Runtime;
-using Microsoft.Extensions.AI;
 
 namespace Cike.OS.Application.Conversations;
 
