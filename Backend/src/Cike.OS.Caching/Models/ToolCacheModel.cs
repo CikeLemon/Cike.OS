@@ -17,4 +17,6 @@ public class ToolCacheModel : AuditedEntityDto<long>, IMultiTenant
     public List<ToolParameterDefinition> Parameters { get; private set; } = [];
 
     public ToolSetting Setting { get; private set; } = null!;
+
+    public bool RequiresApproval { get; private set; }
 }

@@ -75,36 +75,6 @@ public class ConversationCommandHandler(
     /// <summary>发送一条消息：建助手消息，把文件存盘并把用户输入存为第一个事件，然后交给后台处理。</summary>
     private async Task<SendMessageResultDto> SendAsync(Conversation conversation, SendMessageDto dto, CancellationToken ct)
     {
-        // 先把会失败的检查做完，再写磁盘和数据库，免得中途失败留下没人管的文件
-
-        // 调用方也可以直接带文件地址（例如重新生成时原样带回已上传的文件）：只认这个会话里确实保存过的文件
-        var referenced = new List<string>();
-        foreach (var uri in dto.Contents.OfType<UriContent>())
-        {
-            if (!fileStorage.TryParseStoragePath(uri.Uri.OriginalString, out var storagePath))
-            {
-                throw new UserFriendlyException("消息里引用的文件地址无效。");
-            }
-
-            referenced.Add(storagePath);
-        }
-
-        if (referenced.Count > 0
-            && await files.GetCountAsync(x => x.ConversationId == conversation.Id && referenced.Contains(x.StoragePath), ct) != referenced.Count)
-        {
-            throw new UserFriendlyException("消息里引用的文件不存在。");
-        }
-
-        ConversationMessage? oldMessage = null;
-        if (dto.RegenerateMessageId is { } oldMessageId)
-        {
-            oldMessage = await messages.FindAsync(oldMessageId, ct);
-            if (oldMessage is null || oldMessage.ConversationId != conversation.Id)
-            {
-                throw new UserFriendlyException("要重新生成的消息不在这个会话里。");
-            }
-        }
-
         var message = ConversationMessage.Create(conversation.Id, dto.ModelProviderId, dto.ModelName);
         await messages.InsertAsync(message, cancellationToken: ct);
 

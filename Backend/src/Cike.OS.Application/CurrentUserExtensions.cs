@@ -1,3 +1,5 @@
+using Cike.Security.Extensions;
+
 namespace Cike.OS.Application;
 
 /// <summary>
@@ -5,6 +7,5 @@ namespace Cike.OS.Application;
 /// </summary>
 public static class CurrentUserExtensions
 {
-    public static long GetUserId(this ICurrentUser currentUser) =>
-        long.TryParse(currentUser.Id, out var id) ? id : throw new UserFriendlyException("当前没有登录用户。");
+    public static long GetUserId(this ICurrentUser currentUser) => currentUser.GetLongId();
 }
