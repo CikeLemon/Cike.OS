@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Cike.OS.Application\Cike.OS.Application.csproj" />
+    <ProjectReference Include="..\..\src\Cike.OS.Caching\Cike.OS.Caching.csproj" />
     <ProjectReference Include="..\..\src\Cike.OS.EntityFrameworkCore\Cike.OS.EntityFrameworkCore.csproj" />
     <ProjectReference Include="..\..\src\Cike.OS.Service.Open\Cike.OS.Service.Open.csproj" />
   </ItemGroup>

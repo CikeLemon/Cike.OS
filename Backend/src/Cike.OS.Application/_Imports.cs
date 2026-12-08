@@ -8,6 +8,8 @@ global using Cike.Cqrs.Queries;
 global using Cike.Data.Domain.Repositories;
 global using Cike.EventBus.Local;
 global using Cike.MultiTenancy;
+global using Cike.OS.Caching;
+global using Cike.OS.Caching.Models;
 global using Cike.OS.Application.Contracts.Conversations.Dtos;
 global using Cike.OS.Application.Contracts.Memories.Dtos;
 global using Cike.OS.Application.Contracts.ModelProviders.Dtos;

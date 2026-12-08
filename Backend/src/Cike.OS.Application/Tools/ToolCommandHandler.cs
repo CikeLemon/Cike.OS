@@ -8,7 +8,9 @@ public class ToolCommandHandler(
     IReadOnlyRepository<ToolPackage, long> toolPackages,
     IRepository<UserTool, long> userTools,
     ISkillPackageStorage skillPackageStorage,
-    ICurrentTenant currentTenant)
+    ICurrentTenant currentTenant,
+    IToolCacheService toolCache,
+    IUserToolCacheService userToolCache)
 {
     [LocalEventHandler]
     public async Task CreateAsync(CreateToolCommand command, CancellationToken ct = default)
@@ -19,6 +21,7 @@ public class ToolCommandHandler(
         var tool = Tool.Create(dto.ToolPackageId, dto.Code, dto.Name, dto.Description, dto.Type, dto.Parameters, dto.Setting, dto.RequiresApproval);
         await tools.InsertAsync(tool, cancellationToken: ct);
         command.Id = tool.Id;
+        await toolCache.SetAsync(tool.Adapt<ToolCacheModel>(), ct);
     }
 
     [LocalEventHandler]
@@ -37,6 +40,7 @@ public class ToolCommandHandler(
         var replacedDirectory = tool.SkillPackageDirectory;
         tool.Update(dto.Name, dto.Description, dto.Parameters, dto.Setting, dto.RequiresApproval);
         await tools.UpdateAsync(tool, cancellationToken: ct);
+        await toolCache.SetAsync(tool.Adapt<ToolCacheModel>(), ct);
 
         if (replacedDirectory is not null && replacedDirectory != tool.SkillPackageDirectory)
         {
@@ -48,10 +52,21 @@ public class ToolCommandHandler(
     public async Task DeleteAsync(DeleteToolCommand command, CancellationToken ct = default)
     {
         var tool = await tools.GetAsync(command.Id, ct);
+
+        // 连带软删的各用户启用记录：先取出 id，删库后据此清它们在各用户索引下的缓存
+        var affectedUserToolIds = await userTools.ToListAsync(
+            userTools.GetQueryable().Where(x => x.ToolId == command.Id).Select(x => x.Id), ct);
+
         await tools.DeleteAsync(tool, cancellationToken: ct);
 
         // 工具没了，各用户对它的启用状态与参数值一并软删（spec 0002：不阻止删除）。
         await userTools.ExecuteDeleteAsync(x => x.ToolId == command.Id, ct);
+
+        await toolCache.RemoveAsync(command.Id, ct);
+        if (affectedUserToolIds.Count > 0)
+        {
+            await userToolCache.RemoveRangeAsync(affectedUserToolIds, ct);
+        }
 
         if (tool.SkillPackageDirectory is not null)
         {
@@ -74,6 +89,20 @@ public class ToolCommandHandler(
         }
 
         command.Directory = await skillPackageStorage.SaveAsync(currentTenant.Id, packageCode, command.ToolCode, command.Stream, command.Length, ct);
+    }
+
+    [LocalEventHandler]
+    public async Task RefreshCacheAsync(RefreshToolCacheCommand command, CancellationToken ct = default)
+    {
+        await toolCache.ClearAsync(ct);
+
+        List<Tool> all;
+        using (tools.BeginAsNoTracking())
+        {
+            all = await tools.GetListAsync(ct);
+        }
+
+        await toolCache.SetListAsync(all.Adapt<List<ToolCacheModel>>(), ct);
     }
 
     private async Task ValidateAsync(long toolPackageId, string code, string name, long? excludeId, CancellationToken ct)

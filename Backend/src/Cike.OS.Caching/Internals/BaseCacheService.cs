@@ -30,6 +30,16 @@ internal class BaseCacheService<TModel>(IMultilevelCacheClient multilevelCacheCl
         await RemoveRangeAsync([id], cancellationToken);
     }
 
+    public virtual async Task ClearAsync(CancellationToken cancellationToken = default)
+    {
+        var idList = await multilevelCacheClient.GetAsync<List<long>>(GetIdListKey);
+        if (idList is { Count: > 0 })
+        {
+            // 走虚方法 RemoveRangeAsync：子类会一并清掉自己的次级索引（包索引 / 用户索引），并清空 id 清单
+            await RemoveRangeAsync(idList, cancellationToken);
+        }
+    }
+
     public virtual async Task RemoveRangeAsync(IEnumerable<long> ids, CancellationToken cancellationToken = default)
     {
         await multilevelCacheClient.RemoveAsync<TModel>(ids.Select(e => e.ToString()).ToArray());
@@ -61,6 +71,8 @@ internal class BaseCacheService<TModel>(IMultilevelCacheClient multilevelCacheCl
     private async Task RemoveIdListAsync(IEnumerable<long> ids, CancellationToken cancellationToken = default)
     {
         var list = await multilevelCacheClient.GetAsync<List<long>>(GetIdListKey);
+        if (list is null or { Count: 0 })
+            return;
         foreach (var id in ids)
         {
             if (list.Contains(id))

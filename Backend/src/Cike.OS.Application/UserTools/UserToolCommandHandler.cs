@@ -6,7 +6,8 @@ public class UserToolCommandHandler(
     IRepository<UserTool, long> userTools,
     IReadOnlyRepository<UserToolPackage, long> userToolPackages,
     IReadOnlyRepository<Tool, long> tools,
-    ICurrentUser currentUser)
+    ICurrentUser currentUser,
+    IUserToolCacheService userToolCache)
 {
     [LocalEventHandler]
     public async Task UpdateAsync(UpdateUserToolCommand command, CancellationToken ct = default)
@@ -17,12 +18,29 @@ public class UserToolCommandHandler(
         // 启用是纯开关，后端不校验必填参数是否有值：缺值只影响安装时的默认启用状态与前端开关的引导弹窗。
         if (existing is null)
         {
-            await userTools.InsertAsync(UserTool.Create(userId, install.Id, tool.Id, command.Dto.Enabled, command.Dto.Values), cancellationToken: ct);
+            var created = UserTool.Create(userId, install.Id, tool.Id, command.Dto.Enabled, command.Dto.Values);
+            await userTools.InsertAsync(created, cancellationToken: ct);
+            await userToolCache.SetAsync(created.Adapt<UserToolCacheModel>(), ct);
             return;
         }
 
         existing.Update(command.Dto.Enabled, command.Dto.Values);
         await userTools.UpdateAsync(existing, cancellationToken: ct);
+        await userToolCache.SetAsync(existing.Adapt<UserToolCacheModel>(), ct);
+    }
+
+    [LocalEventHandler]
+    public async Task RefreshCacheAsync(RefreshUserToolCacheCommand command, CancellationToken ct = default)
+    {
+        await userToolCache.ClearAsync(ct);
+
+        List<UserTool> all;
+        using (userTools.BeginAsNoTracking())
+        {
+            all = await userTools.GetListAsync(ct);
+        }
+
+        await userToolCache.SetListAsync(all.Adapt<List<UserToolCacheModel>>(), ct);
     }
 
     /// <summary>

@@ -7,7 +7,8 @@ public class UserToolPackageCommandHandler(
     IRepository<UserTool, long> userTools,
     IReadOnlyRepository<ToolPackage, long> toolPackages,
     IReadOnlyRepository<Tool, long> tools,
-    ICurrentUser currentUser)
+    ICurrentUser currentUser,
+    IUserToolCacheService userToolCache)
 {
     [LocalEventHandler]
     public async Task InstallAsync(InstallUserToolPackageCommand command, CancellationToken ct = default)
@@ -31,6 +32,7 @@ public class UserToolPackageCommandHandler(
 
         await userTools.InsertManyAsync(rows, cancellationToken: ct);
         command.Id = install.Id;
+        await userToolCache.SetListAsync(rows.Adapt<List<UserToolCacheModel>>(), ct);
     }
 
     [LocalEventHandler]
@@ -48,6 +50,7 @@ public class UserToolPackageCommandHandler(
         var rows = await userTools.GetListAsync(x => x.UserToolPackageId == install.Id, "Id asc", ct);
         await userTools.DeleteManyAsync(rows, cancellationToken: ct);
         await userToolPackages.DeleteAsync(install, cancellationToken: ct);
+        await userToolCache.RemoveRangeAsync(rows.Select(x => x.Id), ct);
     }
 
     /// <summary>安装的跨聚合校验：包存在、未重复安装、提交的工具属于该包且参数编码在其定义内；顺带返回建记录要用的包内工具。</summary>

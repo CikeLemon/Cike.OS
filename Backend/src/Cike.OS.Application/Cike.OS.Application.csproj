@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Cike.OS.Application.Contracts\Cike.OS.Application.Contracts.csproj" />
+    <ProjectReference Include="..\Cike.OS.Caching\Cike.OS.Caching.csproj" />
     <ProjectReference Include="..\Cike.OS.Domain\Cike.OS.Domain.csproj" />
     <ProjectReference Include="..\Cike.OS.Runtime\Cike.OS.Runtime.csproj" />
   </ItemGroup>

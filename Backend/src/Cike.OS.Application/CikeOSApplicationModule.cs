@@ -1,8 +1,8 @@
-using Cike.Caching;
 using Cike.Cqrs;
 using Cike.EventBus.Local;
 using Cike.OS.Application.Contracts;
 using Cike.OS.Application.SkillPackages;
+using Cike.OS.Caching;
 using Cike.OS.Domain;
 using Cike.OS.Memory;
 using Cike.OS.Runtime;
@@ -15,7 +15,7 @@ namespace Cike.OS.Application;
 [DependsOn(
     typeof(CikeCqrsModule),
     typeof(CikeEventBusLocalModule),
-    typeof(CikeCachingModule),
+    typeof(CikeOSCachingModule),
     typeof(CikeMultiTenancyModule),
 
     typeof(CikeOSApplicationContractsModule),

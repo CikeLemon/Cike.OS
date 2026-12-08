@@ -4,19 +4,19 @@ public class ToolCacheModel : AuditedEntityDto<long>, IMultiTenant
 {
     public long TenantId { get; set; }
 
-    public string Code { get; private set; } = null!;
+    public string Code { get; set; } = null!;
 
-    public string Name { get; private set; } = null!;
+    public string Name { get; set; } = null!;
 
-    public string Description { get; private set; } = string.Empty;
+    public string Description { get; set; } = string.Empty;
 
-    public ToolType Type { get; private set; }
+    public ToolType Type { get; set; }
 
-    public long ToolPackageId { get; private set; }
+    public long ToolPackageId { get; set; }
 
-    public List<ToolParameterDefinition> Parameters { get; private set; } = [];
+    public List<ToolParameterDefinition> Parameters { get; set; } = [];
 
-    public ToolSetting Setting { get; private set; } = null!;
+    public ToolSetting Setting { get; set; } = null!;
 
-    public bool RequiresApproval { get; private set; }
+    public bool RequiresApproval { get; set; }
 }

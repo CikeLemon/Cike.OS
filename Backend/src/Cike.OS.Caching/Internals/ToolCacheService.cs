@@ -4,7 +4,7 @@ using Cike.OS.Caching.Models;
 
 namespace Cike.OS.Caching.Internals;
 
-internal class ToolCacheService : BaseCacheService<ToolCacheModel>, IToolCacheService, ISingletonDependency
+internal class ToolCacheService : BaseCacheService<ToolCacheModel>, IToolCacheService, IScopedDependency
 {
     private readonly ICurrentTenant _currentTenant;
     private readonly IMultilevelCacheClient _cache;
