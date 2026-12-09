@@ -5,6 +5,7 @@ using Cike.AspNetCore.Swagger;
 using Cike.Core.Modularity;
 using Cike.FluentValidation;
 using Cike.OS.Application;
+using Cike.OS.Application.FileStorages;
 using Cike.OS.EntityFrameworkCore;
 using Cike.OS.Runtime;
 using Cike.OS.Service.Open.Swagger;
@@ -100,6 +101,24 @@ public class CikeOSServiceOpenModule : CikeModule
         {
             FileProvider = new PhysicalFileProvider(Path.GetFullPath(runtimeOptions.FileStorageRoot)),
             RequestPath = LocalConversationFileStorage.RequestPath,
+            OnPrepareResponse = ctx =>
+            {
+                ctx.Context.Response.Headers.XContentTypeOptions = "nosniff";
+                if (ctx.Context.Response.ContentType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) != true)
+                {
+                    ctx.Context.Response.Headers.ContentDisposition = $"attachment; filename*=UTF-8''{Uri.EscapeDataString(Path.GetFileName(ctx.File.Name))}";
+                }
+            },
+        });
+
+        // 通用文件存储：本地磁盘目录开放为 /{StorageDirectory} 静态访问，响应头沿用会话文件那套安全策略
+        var fileStorageOptions = context.GetApplicationBuilder().ApplicationServices
+            .GetRequiredService<IOptions<FileStorageOptions>>().Value;
+        Directory.CreateDirectory(fileStorageOptions.StorageDirectory);
+        context.GetApplicationBuilder().UseStaticFiles(new StaticFileOptions
+        {
+            FileProvider = new PhysicalFileProvider(Path.GetFullPath(fileStorageOptions.StorageDirectory)),
+            RequestPath = "/" + fileStorageOptions.StorageDirectory.Trim('/'),
             OnPrepareResponse = ctx =>
             {
                 ctx.Context.Response.Headers.XContentTypeOptions = "nosniff";
