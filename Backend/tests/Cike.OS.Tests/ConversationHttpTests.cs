@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using System.Text;
 using Cike.OS.Application.Contracts.ConversationMessages.Dtos;
 using Cike.OS.Application.Contracts.Conversations.Dtos;
+using Cike.OS.Application.Contracts.ModelProviders.Dtos;
+using Cike.OS.Application.FileStorages;
 using Cike.OS.Domain.Entities;
 using Cike.OS.Domain.Shared.Enums;
 using Cike.OS.Domain.Shared.ValueObjects;
@@ -25,7 +27,7 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
     public async Task Send_FirstMessage_CreatesConversationAndCompletesReply()
     {
         var client = await host.CreateClientAsync();
-        var (providerId, _) = await CreateModelProviderAsync();
+        var providerId = await CreateModelProviderAsync(client);
         host.ChatFactory.EnqueueText("你好，很高兴见到你。");
 
         var created = await client.PostAsJsonAsync(BaseUrl, new SendMessageDto { Contents = [Text("你好")], ModelProviderId = providerId, ModelName = "glm-4" });
@@ -49,7 +51,7 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
     public async Task Send_SecondMessage_IncludesEarlierHistory()
     {
         var client = await host.CreateClientAsync();
-        var (providerId, _) = await CreateModelProviderAsync();
+        var providerId = await CreateModelProviderAsync(client);
         host.ChatFactory.EnqueueText("第一次回复", "第二次回复");
 
         var first = await SendAsync(client, providerId, Text("第一问"));
@@ -77,7 +79,7 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
     public async Task Send_EmptyContents_Returns400()
     {
         var client = await host.CreateClientAsync();
-        var (providerId, _) = await CreateModelProviderAsync();
+        var providerId = await CreateModelProviderAsync(client);
 
         var response = await client.PostAsync(BaseUrl,
             new StringContent($"{{\"contents\":[],\"modelProviderId\":{providerId},\"modelName\":\"glm-4\"}}", Encoding.UTF8, "application/json"));
@@ -90,7 +92,7 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
     public async Task Send_ImageToModelWithoutImageSupport_Returns400()
     {
         var client = await host.CreateClientAsync();
-        var (providerId, _) = await CreateModelProviderAsync();
+        var providerId = await CreateModelProviderAsync(client);
 
         var response = await client.PostAsJsonAsync(BaseUrl,
             new SendMessageDto { Contents = [Text("看看这张图"), File("a.png", "image/png", [1, 2, 3])], ModelProviderId = providerId, ModelName = "glm-4" });
@@ -103,7 +105,7 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
     public async Task Send_TextFile_ExtractedTextGoesToModelAndFileIsDownloadable()
     {
         var client = await host.CreateClientAsync();
-        var (providerId, _) = await CreateModelProviderAsync();
+        var providerId = await CreateModelProviderAsync(client);
         host.ChatFactory.EnqueueText("文件里写的是你好");
 
         var result = await SendAsync(client, providerId, Text("总结这个文件"), File("notes.txt", "text/plain", Encoding.UTF8.GetBytes("文件里的内容是你好")));
@@ -125,7 +127,7 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
     public async Task ToolCall_RequiringApproval_WaitsUntilApprovedThenContinues()
     {
         var client = await host.CreateClientAsync();
-        var (providerId, _) = await CreateModelProviderAsync();
+        var providerId = await CreateModelProviderAsync(client);
         host.ChatFactory.EnqueueFunctionCall("call-1", "confirm_action", "{}").EnqueueText("已经帮你执行了。");
 
         var result = await SendAsync(client, providerId, Text("帮我执行操作"));
@@ -147,7 +149,7 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
     public async Task ToolCall_Rejected_TellsModelAndReplyContinues()
     {
         var client = await host.CreateClientAsync();
-        var (providerId, _) = await CreateModelProviderAsync();
+        var providerId = await CreateModelProviderAsync(client);
         host.ChatFactory.EnqueueFunctionCall("call-2", "confirm_action", "{}").EnqueueText("好的，这次不执行。");
 
         var result = await SendAsync(client, providerId, Text("帮我执行操作"));
@@ -166,7 +168,7 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
     public async Task Send_WhileReplyInProgress_Returns400()
     {
         var client = await host.CreateClientAsync();
-        var (providerId, _) = await CreateModelProviderAsync();
+        var providerId = await CreateModelProviderAsync(client);
         host.ChatFactory.EnqueueFunctionCall("call-3", "confirm_action", "{}").EnqueueText("完成");
 
         var first = await SendAsync(client, providerId, Text("执行操作"));
@@ -179,29 +181,10 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
     }
 
     [Fact]
-    public async Task Regenerate_SupersedesOldReplyAndKeepsItHidden()
-    {
-        var client = await host.CreateClientAsync();
-        var (providerId, _) = await CreateModelProviderAsync();
-        host.ChatFactory.EnqueueText("第一次的回复", "重新生成的回复");
-
-        var first = await SendAsync(client, providerId, Text("你好"));
-        await WaitStatusAsync(client, first, ConversationMessageStatus.Completed);
-
-        var regenerated = await PostMessageAsync(client, first.ConversationId, providerId, "glm-4", [Text("你好")], first.MessageId);
-        var second = await regenerated.Content.ReadFromJsonAsync<SendMessageResultDto>();
-        var detail = await WaitStatusAsync(client, second!, ConversationMessageStatus.Completed);
-
-        var message = Assert.Single(detail.Messages);
-        Assert.Equal(second!.MessageId, message.Id);
-        Assert.Equal("重新生成的回复", Assert.Single(message.Events[^1].Contents.OfType<TextContent>()).Text);
-    }
-
-    [Fact]
     public async Task Rename_And_Delete_Conversation()
     {
         var client = await host.CreateClientAsync();
-        var (providerId, _) = await CreateModelProviderAsync();
+        var providerId = await CreateModelProviderAsync(client);
         host.ChatFactory.EnqueueText("好的");
         var result = await SendAsync(client, providerId, Text("会话标题"));
 
@@ -218,7 +201,7 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
     public async Task Delete_ConversationRemovesFilesFromDisk()
     {
         var client = await host.CreateClientAsync();
-        var (providerId, _) = await CreateModelProviderAsync();
+        var providerId = await CreateModelProviderAsync(client);
         host.ChatFactory.EnqueueText("收到");
         var result = await SendAsync(client, providerId, Text("发个文件"), File("a.txt", "text/plain", [65]));
         var detail = await WaitStatusAsync(client, result, ConversationMessageStatus.Completed);
@@ -233,7 +216,7 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
     public async Task Stream_OfFinishedMessage_ReplaysSavedEventsAndEnds()
     {
         var client = await host.CreateClientAsync();
-        var (providerId, _) = await CreateModelProviderAsync();
+        var providerId = await CreateModelProviderAsync(client);
         host.ChatFactory.EnqueueText("你好，很高兴见到你。");
         var result = await SendAsync(client, providerId, Text("你好"));
         await WaitStatusAsync(client, result, ConversationMessageStatus.Completed);
@@ -254,7 +237,7 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
     public async Task ToolCall_WithoutApproval_RunsAndAppendsEventsInOrder()
     {
         var client = await host.CreateClientAsync();
-        var (providerId, _) = await CreateModelProviderAsync();
+        var providerId = await CreateModelProviderAsync(client);
         host.ChatFactory.EnqueueFunctionCall("call-plain", "plain_action", "{}").EnqueueText("普通工具执行完了。");
 
         var result = await SendAsync(client, providerId, Text("帮我查一下"));
@@ -278,7 +261,7 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
     public async Task Send_WithFileAddressOutsideStorageOrNotOwned_Returns400()
     {
         var client = await host.CreateClientAsync();
-        var (providerId, _) = await CreateModelProviderAsync();
+        var providerId = await CreateModelProviderAsync(client);
 
         // 地址形状不是本服务生成的（路径里带上级目录）：直接拒绝，不会拿它去读磁盘
         var escaping = await client.PostAsJsonAsync(BaseUrl, new SendMessageDto
@@ -305,7 +288,7 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
     public async Task Cancel_WhileModelIsThinking_MarksMessageCancelled()
     {
         var client = await host.CreateClientAsync();
-        var (providerId, _) = await CreateModelProviderAsync();
+        var providerId = await CreateModelProviderAsync(client);
         host.ChatFactory.DelayBeforeReply = TimeSpan.FromSeconds(30);
         host.ChatFactory.EnqueueText("这条回复等不到");
 
@@ -330,10 +313,79 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
     }
 
     [Fact]
+    public async Task UploadFile_WithoutConversation_SavesFileAndReturnsRecord()
+    {
+        var client = await host.CreateClientAsync();
+        var content = new MultipartFormDataContent
+        {
+            { new ByteArrayContent(Encoding.UTF8.GetBytes("上传的内容")) { Headers = { ContentType = new("text/plain") } }, "files", "notes.txt" },
+        };
+
+        var response = await client.PostAsync($"{BaseUrl}/UploadConversationFile", content);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var file = Assert.Single((await response.Content.ReadFromJsonAsync<List<ConversationFileDto>>())!);
+        Assert.Equal("notes.txt", file.Name);
+        Assert.Equal(Encoding.UTF8.GetByteCount("上传的内容"), file.Size);
+        Assert.Equal("text/plain", file.MimeType);
+        Assert.Equal(0, file.ConversationId);
+        Assert.Equal(0, file.ConversationMessageId);
+
+        // 按返回的存储路径把文件读回来，内容和上传的一致
+        using var scope = host.Services.CreateScope();
+        var stored = await scope.ServiceProvider.GetRequiredService<IFileStorage>().GetBytesAsync(file.StoragePath);
+        Assert.Equal("上传的内容", Encoding.UTF8.GetString(stored));
+    }
+
+    [Fact]
+    public async Task UploadFile_WithConversation_AttachesFileToConversation()
+    {
+        var client = await host.CreateClientAsync();
+        var conversationId = await CreateConversationAsync();
+
+        var content = new MultipartFormDataContent
+        {
+            { new ByteArrayContent(Encoding.UTF8.GetBytes("会话里的文件")) { Headers = { ContentType = new("text/plain") } }, "files", "a.txt" },
+        };
+        var response = await client.PostAsync($"{BaseUrl}/UploadConversationFile?conversationId={conversationId}", content);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var file = Assert.Single((await response.Content.ReadFromJsonAsync<List<ConversationFileDto>>())!);
+        Assert.Equal(conversationId, file.ConversationId);
+        Assert.Equal(0, file.ConversationMessageId);
+
+        // 存盘的内容完整（不是空文件）
+        using var scope = host.Services.CreateScope();
+        var stored = await scope.ServiceProvider.GetRequiredService<IFileStorage>().GetBytesAsync(file.StoragePath);
+        Assert.Equal("会话里的文件", Encoding.UTF8.GetString(stored));
+    }
+
+    [Fact]
+    public async Task UploadFile_MultipleFiles_ReturnsOneRecordEach()
+    {
+        var client = await host.CreateClientAsync();
+        var content = new MultipartFormDataContent
+        {
+            { new ByteArrayContent(Encoding.UTF8.GetBytes("第一个")) { Headers = { ContentType = new("text/plain") } }, "files", "one.txt" },
+            { new ByteArrayContent([1, 2, 3]) { Headers = { ContentType = new("image/png") } }, "files", "two.png" },
+        };
+
+        var response = await client.PostAsync($"{BaseUrl}/UploadConversationFile", content);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var files = (await response.Content.ReadFromJsonAsync<List<ConversationFileDto>>())!;
+        Assert.Equal(2, files.Count);
+        Assert.Contains(files, x => x.Name == "one.txt" && x.MimeType == "text/plain" && x.Size == Encoding.UTF8.GetByteCount("第一个"));
+        Assert.Contains(files, x => x.Name == "two.png" && x.MimeType == "image/png" && x.Size == 3);
+        // 每个文件各自存盘，路径不重复
+        Assert.Equal(2, files.Select(x => x.StoragePath).Distinct().Count());
+    }
+
+    [Fact]
     public async Task DecideToolCall_AfterReplyAlreadyContinued_Returns400AndKeepsResult()
     {
         var client = await host.CreateClientAsync();
-        var (providerId, _) = await CreateModelProviderAsync();
+        var providerId = await CreateModelProviderAsync(client);
         host.ChatFactory.EnqueueFunctionCall("call-done", "confirm_action", "{}").EnqueueText("已经执行。");
         var result = await SendAsync(client, providerId, Text("帮我执行操作"));
         await WaitStatusAsync(client, result, ConversationMessageStatus.WaitingApproval);
@@ -375,19 +427,34 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
 
     private static DataContent File(string name, string mimeType, byte[] bytes) => new(bytes, mimeType) { Name = name };
 
-    private static Task<HttpResponseMessage> PostMessageAsync(HttpClient client, long conversationId, long providerId, string modelName, AIContent[] contents, long? regenerateMessageId = null) =>
+    private static Task<HttpResponseMessage> PostMessageAsync(HttpClient client, long conversationId, long providerId, string modelName, AIContent[] contents) =>
         client.PostAsJsonAsync($"{BaseUrl}/{conversationId}/SendMessage",
-            new SendMessageDto { Contents = contents, ModelProviderId = providerId, ModelName = modelName, RegenerateMessageId = regenerateMessageId });
+            new SendMessageDto { Contents = contents, ModelProviderId = providerId, ModelName = modelName });
 
-    /// <summary>直接写入一个模型提供方（含一个不支持图片的模型），返回它的 Id。</summary>
-    private async Task<(long ProviderId, long ModelProviderId)> CreateModelProviderAsync()
+    /// <summary>走 HTTP 接口创建一个模型提供方（含一个不支持图片的模型 glm-4），返回它的 Id：创建接口会把模型写进缓存，发消息时校验才过得了。</summary>
+    private static async Task<long> CreateModelProviderAsync(HttpClient client)
+    {
+        var created = await client.PostAsJsonAsync("/api/v1/ModelProviders", new CreateModelProviderDto
+        {
+            Name = "测试提供方",
+            Protocol = ModelProviderProtocol.OpenAIChatCompletion,
+            BaseUrl = "https://example.invalid/v1",
+            ApiKey = "sk-test",
+            Setting = new OpenAIChatCompletionModelProviderSetting(),
+            Models = [new ModelItemDto { Name = "glm-4" }],
+        });
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        return long.Parse((await created.Content.ReadFromJsonAsync<string>())!);
+    }
+
+    /// <summary>直接写入一个空会话，返回它的 Id（上传文件只需要一个真实存在的会话 id）。</summary>
+    private async Task<long> CreateConversationAsync()
     {
         using var scope = host.Services.CreateScope();
-        var providers = scope.ServiceProvider.GetRequiredService<Cike.Data.Domain.Repositories.IRepository<ModelProvider, long>>();
-        var provider = ModelProvider.Create("测试提供方", ModelProviderProtocol.OpenAIChatCompletion, "https://example.invalid/v1", "sk-test",
-            new OpenAIChatCompletionModelProviderSetting(), [ModelEntity.Create("glm-4", null, false)]);
-        await providers.InsertAsync(provider);
+        var conversations = scope.ServiceProvider.GetRequiredService<Cike.Data.Domain.Repositories.IRepository<Conversation, long>>();
+        var conversation = Conversation.Create("测试会话");
+        await conversations.InsertAsync(conversation);
         await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().CommitAsync();
-        return (provider.Id, provider.Id);
+        return conversation.Id;
     }
 }

@@ -17,7 +17,5 @@ public class SendMessageDtoValidator : AbstractValidator<SendMessageDto>
         RuleFor(x => x.ModelName)
             .NotEmpty().WithMessage("请选择模型。")
             .MaximumLength(128).WithMessage("模型名称不能超过 128 个字符。");
-
-        RuleFor(x => x.RegenerateMessageId).GreaterThan(0).When(x => x.RegenerateMessageId.HasValue).WithMessage("被取代的消息不合法。");
     }
 }

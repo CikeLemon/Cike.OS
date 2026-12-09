@@ -1,8 +1,12 @@
+global using Cike.AspNetCore.MinimalAPIs;
 global using Cike.AspNetCore.MinimalAPIs.EndpointFilters;
 global using Cike.Contracts.EntityDtos;
+global using Cike.EventBus.Local;
 global using Cike.OS.Application.Contracts.ConversationMessages.Dtos;
 global using Cike.OS.Application.Contracts.Conversations.Dtos;
 global using Cike.OS.Application.Contracts.Memories.Dtos;
+global using Cike.OS.Application.Conversations.Commands;
+global using Cike.OS.Application.Conversations.Queries;
 global using Cike.OS.Domain.Shared.Enums;
 global using Microsoft.AspNetCore.Http;
 global using Microsoft.AspNetCore.Http.HttpResults;

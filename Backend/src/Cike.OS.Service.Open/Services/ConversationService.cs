@@ -1,8 +1,3 @@
-using Cike.AspNetCore.MinimalAPIs;
-using Cike.EventBus.Local;
-using Cike.OS.Application.Conversations.Commands;
-using Cike.OS.Application.Conversations.Queries;
-
 namespace Cike.OS.Service.Open.Services;
 
 [AutoValidation]
@@ -28,6 +23,18 @@ public class ConversationService : MinimalApiServiceBase
         var command = new SendMessageCommand(id, dto);
         await eventBus.PublishAsync(command, ct);
         return TypedResults.Ok(command.Result!);
+    }
+
+    [DisableAntiforgery]
+    public async Task<Results<Ok<List<ConversationFileDto>>, BadRequest>> UploadConversationFileAsync(
+        [FromServices] ILocalEventBus localEventBus,
+        IFormFileCollection files,
+        long? conversationId,
+        CancellationToken cancellationToken = default)
+    {
+        var command = new UploadConversationFileCommand(files, conversationId);
+        await localEventBus.PublishAsync(command, cancellationToken);
+        return TypedResults.Ok(command.Result);
     }
 
     public async Task<Ok<PagedResultDto<ConversationItemDto>>> GetPagedListAsync(

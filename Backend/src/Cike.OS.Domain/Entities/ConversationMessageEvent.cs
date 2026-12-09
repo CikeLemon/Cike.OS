@@ -9,29 +9,21 @@ public class ConversationMessageEvent : FullAuditedEntity<long>, IMultiTenant
 
     public long ConversationMessageId { get; private set; }
 
-    /// <summary>在所属消息内的序号，从 1 起递增。</summary>
-    public int Sequence { get; private set; }
-
     public ChatRole Role { get; private set; }
 
     public IList<AIContent> Contents { get; private set; } = [];
-
-    /// <summary>产生这条事件的耗时（毫秒）：模型回复是那次模型调用的耗时，工具结果是那次工具调用的耗时；用户输入没有。</summary>
-    public int? Duration { get; private set; }
 
     private ConversationMessageEvent()
     {
     }
 
-    public static ConversationMessageEvent Create(long messageId, int sequence, ChatRole role, IEnumerable<AIContent> contents, int? duration = null)
+    public static ConversationMessageEvent Create(long messageId, ChatRole role, IEnumerable<AIContent> contents)
     {
         return new ConversationMessageEvent
         {
             ConversationMessageId = messageId,
-            Sequence = sequence,
             Role = role,
             Contents = contents.ToList(),
-            Duration = duration,
         };
     }
 }

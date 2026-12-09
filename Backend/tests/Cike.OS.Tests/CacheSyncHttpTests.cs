@@ -196,19 +196,17 @@ public class CacheSyncHttpTests(ServiceOpenTestHost host) : IClassFixture<Servic
         // 手动把三类从缓存里删掉，模拟 Redis 丢失（库里仍在）
         using (var scope = host.Services.CreateScope())
         {
-            var sp = scope.ServiceProvider;
-            await Provider(sp).RemoveAsync(long.Parse(providerId));
-            await Tools(sp).RemoveAsync(long.Parse(toolId));
-            var userCache = UserTools(sp);
+            await Provider(scope).RemoveAsync(long.Parse(providerId));
+            await Tools(scope).RemoveAsync(long.Parse(toolId));
+            var userCache = UserTools(scope);
             var mine = await userCache.GetByUserIdAsync(userId);
             await userCache.RemoveRangeAsync(mine.Select(x => x.Id));
         }
 
         using (var scope = host.Services.CreateScope())
         {
-            var sp = scope.ServiceProvider;
-            Assert.Null(await Provider(sp).GetAsync(long.Parse(providerId)));
-            Assert.Null(await Tools(sp).GetAsync(long.Parse(toolId)));
+            Assert.Null(await Provider(scope).GetAsync(long.Parse(providerId)));
+            Assert.Null(await Tools(scope).GetAsync(long.Parse(toolId)));
         }
 
         var refresh = await client.PostAsync(RefreshUrl, null);
@@ -216,17 +214,15 @@ public class CacheSyncHttpTests(ServiceOpenTestHost host) : IClassFixture<Servic
 
         using (var scope = host.Services.CreateScope())
         {
-            var sp = scope.ServiceProvider;
-
-            var provider = await Provider(sp).GetAsync(long.Parse(providerId));
+            var provider = await Provider(scope).GetAsync(long.Parse(providerId));
             Assert.NotNull(provider);
             Assert.Equal("缓存-刷新", provider!.Name);
 
-            var toolCache = Tools(sp);
+            var toolCache = Tools(scope);
             Assert.NotNull(await toolCache.GetAsync(long.Parse(toolId)));
             Assert.Contains(await toolCache.GetByToolPackageIdsAsync([long.Parse(packageId)]), x => x.Id == long.Parse(toolId));
 
-            Assert.Contains(await UserTools(sp).GetByUserIdAsync(userId), x => x.ToolId == long.Parse(toolId));
+            Assert.Contains(await UserTools(scope).GetByUserIdAsync(userId), x => x.ToolId == long.Parse(toolId));
         }
     }
 

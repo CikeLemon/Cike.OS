@@ -1,6 +1,7 @@
 using Cike.OS.Application.Conversations.Commands;
 using Cike.OS.Application.Conversations.Runtime;
-using Cike.OS.Runtime;
+using Cike.OS.Application.FileStorages;
+using Cike.Security.Extensions;
 using Cike.Uow;
 
 namespace Cike.OS.Application.Conversations;
@@ -13,15 +14,13 @@ public class ConversationCommandHandler(
     IRepository<Conversation, long> conversations,
     IRepository<ConversationMessage, long> messages,
     IRepository<ConversationMessageEvent, long> events,
-    IRepository<ConversationFile, long> files,
+    IRepository<ConversationFile, long> fileRepository,
     ICacheService<ModelProviderCacheModel> modelProviderCacheServices,
-    IConversationFileStorage fileStorage,
+    IFileStorage fileStorage,
     ILocalEventBus eventBus,
     IUnitOfWork unitOfWork,
     ICurrentUser currentUser)
 {
-    private long UserId => currentUser.GetUserId();
-
     [LocalEventHandler]
     public async Task CreateAsync(CreateConversationCommand command, CancellationToken ct = default)
     {
@@ -37,19 +36,28 @@ public class ConversationCommandHandler(
     }
 
     [LocalEventHandler]
-    public async Task SendAsync(SendMessageCommand command, CancellationToken ct = default)
+    public async Task SendAsync(SendMessageCommand command, CancellationToken cancellationToken = default)
     {
-        var conversation = await FindOwnedAsync(command.ConversationId, ct);
+        var conversation = await FindOwnedAsync(command.ConversationId, cancellationToken);
         var dto = command.Dto;
-        await ValidateAsync(dto, ct);
+        await ValidateAsync(dto, cancellationToken);
 
-        if (await messages.GetCountAsync(x => x.ConversationId == conversation.Id
-                && (x.Status == ConversationMessageStatus.InProgress || x.Status == ConversationMessageStatus.WaitingApproval), ct) > 0)
-        {
-            throw new UserFriendlyException("上一条回复还没结束，请等它结束或先处理等待确认的工具调用。");
-        }
+        var message = ConversationMessage.Create(conversation.Id, dto.ModelProviderId, dto.ModelName);
+        await messages.InsertAsync(message, cancellationToken: cancellationToken);
 
-        command.Result = await SendAsync(conversation, dto, ct);
+        // 更新文件
+        var conversationFileIds = dto.Contents
+            .Where(e => e is HostedFileContent hostedFileContent && long.TryParse(hostedFileContent.FileId, out var fileId))
+            .Select(e => long.Parse((e as HostedFileContent)!.FileId));
+        var conversationFiles = await fileRepository.GetListAsync(e => conversationFileIds.Contains(e.Id), cancellationToken: cancellationToken);
+        conversationFiles.ForEach(e => e.UpdateConversationMessageId(message.Id));
+        await fileRepository.UpdateManyAsync(conversationFiles);
+
+
+        //await events.InsertAsync(ConversationMessageEvent.Create(message.Id, 1, ChatRole.User, contents), cancellationToken: ct);
+
+        await eventBus.PublishAsync(new ProcessMessageEvent(message.TenantId, message.Id), cancellationToken);
+        command.Result = new SendMessageResultDto { ConversationId = conversation.Id, MessageId = message.Id };
     }
 
     [LocalEventHandler]
@@ -65,8 +73,8 @@ public class ConversationCommandHandler(
     {
         var conversation = await FindOwnedAsync(command.Id, ct);
 
-        var conversationFiles = await files.GetListAsync(x => x.ConversationId == conversation.Id, "Id asc", ct);
-        await files.DeleteManyAsync(conversationFiles, cancellationToken: ct);
+        var conversationFiles = await fileRepository.GetListAsync(x => x.ConversationId == conversation.Id, "Id asc", ct);
+        await fileRepository.DeleteManyAsync(conversationFiles, cancellationToken: ct);
 
         var conversationMessages = await messages.GetListAsync(x => x.ConversationId == conversation.Id, "Id asc", ct);
         await messages.DeleteManyAsync(conversationMessages, cancellationToken: ct);
@@ -77,79 +85,26 @@ public class ConversationCommandHandler(
         await eventBus.PublishAsync(new ConversationDeletedEvent(conversationFiles.Select(x => x.StoragePath).ToList()), ct);
     }
 
-    /// <summary>发送一条消息：建助手消息，把文件存盘并把用户输入存为第一个事件，然后交给后台处理。</summary>
-    private async Task<SendMessageResultDto> SendAsync(Conversation conversation, SendMessageDto dto, CancellationToken ct)
+    [LocalEventHandler]
+    public async Task UploadFileAsync(UploadConversationFileCommand command, CancellationToken cancellationToken = default)
     {
-        // 先把会失败的检查做完，再写磁盘和数据库，免得中途失败留下没人管的文件
-
-        // 调用方也可以直接带文件地址（例如重新生成时原样带回已上传的文件）：只认这个会话里确实保存过的文件
-        var referenced = new List<string>();
-        foreach (var uri in dto.Contents.OfType<UriContent>())
+        var files = new List<ConversationFile>();
+        foreach (var item in command.Files)
         {
-            if (!fileStorage.TryParseStoragePath(uri.Uri.OriginalString, out var storagePath))
+            using var fileStream = item.OpenReadStream();
+            var filePath = await fileStorage.SaveAsync(fileStream, cancellationToken);
+            var conversationFile = ConversationFile.Create(item.FileName, fileStream.Length, item.ContentType, filePath);
+            if (command.ConversationId.HasValue)
             {
-                throw new UserFriendlyException("消息里引用的文件地址无效。");
+                conversationFile.UpdateConversationId(command.ConversationId.Value);
             }
-
-            referenced.Add(storagePath);
+            files.Add(conversationFile);
         }
+        await fileRepository.InsertManyAsync(files, cancellationToken: cancellationToken);
 
-        if (referenced.Count > 0
-            && await files.GetCountAsync(x => x.ConversationId == conversation.Id && referenced.Contains(x.StoragePath), ct) != referenced.Count)
-        {
-            throw new UserFriendlyException("消息里引用的文件不存在。");
-        }
-
-        ConversationMessage? oldMessage = null;
-        if (dto.RegenerateMessageId is { } oldMessageId)
-        {
-            oldMessage = await messages.FindAsync(oldMessageId, ct);
-            if (oldMessage is null || oldMessage.ConversationId != conversation.Id)
-            {
-                throw new UserFriendlyException("要重新生成的消息不在这个会话里。");
-            }
-        }
-
-        var message = ConversationMessage.Create(conversation.Id, dto.ModelProviderId, dto.ModelName);
-        await messages.InsertAsync(message, cancellationToken: ct);
-
-        var contents = new List<AIContent>();
-        var savedFiles = new List<ConversationFile>();
-        foreach (var content in dto.Contents)
-        {
-            if (content is not DataContent data)
-            {
-                contents.Add(content);
-                continue;
-            }
-
-            var stored = await fileStorage.SaveAsync(message.TenantId, data, ct);
-            savedFiles.Add(ConversationFile.Create(conversation.Id, message.Id, stored.Name, stored.Size, stored.MimeType, stored.StoragePath));
-            contents.Add(new UriContent(stored.AccessUri, stored.MimeType)
-            {
-                AdditionalProperties = new AdditionalPropertiesDictionary { ["filename"] = stored.Name },
-            });
-        }
-
-        if (savedFiles.Count > 0)
-        {
-            await files.InsertManyAsync(savedFiles, cancellationToken: ct);
-        }
-
-        await events.InsertAsync(ConversationMessageEvent.Create(message.Id, 1, ChatRole.User, contents), cancellationToken: ct);
-
-        // 旧的回复保留在库里，但被新的这条取代
-        oldMessage?.Supersede(message.Id);
-        if (oldMessage is not null)
-        {
-            await messages.UpdateAsync(oldMessage, cancellationToken: ct);
-        }
-
-        await eventBus.PublishAsync(new ProcessMessageEvent(message.TenantId, message.Id), ct);
-        return new SendMessageResultDto { ConversationId = conversation.Id, MessageId = message.Id };
+        command.Result = files.Adapt<List<ConversationFileDto>>();
     }
 
-    /// <summary>模型必须存在；消息里带图片时模型要支持看图。</summary>
     private async Task ValidateAsync(SendMessageDto dto, CancellationToken ct)
     {
         var model = (await modelProviderCacheServices.GetAsync(dto.ModelProviderId))?.Models.FirstOrDefault(e => e.Name == dto.ModelName);
@@ -160,17 +115,14 @@ public class ConversationCommandHandler(
         }
     }
 
-    private static bool IsImage(string? mediaType) => mediaType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true;
-
     private async Task<Conversation> FindOwnedAsync(long id, CancellationToken ct)
     {
         var conversation = await conversations.GetAsync(id, ct);
-        return conversation is null || conversation.CreatedBy != UserId
+        return conversation is null || conversation.CreatedBy != currentUser.GetLongId()
             ? throw new UserFriendlyException("会话不存在。")
             : conversation;
     }
 
-    /// <summary>会话标题取第一条消息的文字；只有文件时取第一个文件名。</summary>
     private static string TitleOf(SendMessageDto dto)
     {
         var text = dto.Contents.OfType<TextContent>().Select(x => x.Text).FirstOrDefault(x => !string.IsNullOrWhiteSpace(x));
