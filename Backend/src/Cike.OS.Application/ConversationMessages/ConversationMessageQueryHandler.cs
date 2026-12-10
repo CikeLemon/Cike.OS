@@ -25,14 +25,13 @@ public class ConversationMessageQueryHandler(
             }
 
             var list = await events.ToListAsync(
-                events.GetQueryable().Where(x => x.ConversationMessageId == message.Id).OrderBy(x => x.Sequence), ct);
+                events.GetQueryable().Where(x => x.ConversationMessageId == message.Id).OrderBy(x => x.CreatedAt).ThenBy(x => x.Id), ct);
             // 事件里的内容是多态的 AIContent，直接引用实体上的列表：按声明类型逐个复制会丢掉文字、文件这些具体类型
             query.Result = list.Select(x => new ConversationMessageEventItemDto
             {
-                Sequence = x.Sequence,
+                Id = x.Id,
                 Role = x.Role.Value,
                 Contents = x.Contents,
-                Duration = x.Duration,
             }).ToList();
             query.Status = message.Status;
         }

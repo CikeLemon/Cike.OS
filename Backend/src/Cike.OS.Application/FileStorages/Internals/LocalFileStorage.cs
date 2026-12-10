@@ -1,3 +1,4 @@
+using Cike.OS.Runtime;
 using Microsoft.Extensions.Options;
 
 namespace Cike.OS.Application.FileStorages.Internals;
@@ -28,6 +29,20 @@ internal sealed class LocalFileStorage(IOptions<FileStorageOptions> options) : I
 
     public async Task<byte[]> GetBytesAsync(string relativePath, CancellationToken cancellationToken = default) =>
         await File.ReadAllBytesAsync(ResolveFullPath(relativePath), cancellationToken);
+
+    public Task DeleteAsync(IReadOnlyCollection<string> relativePaths, CancellationToken cancellationToken = default)
+    {
+        foreach (var relativePath in relativePaths)
+        {
+            var fullPath = Path.Combine(options.Value.StorageDirectory, relativePath);
+            if (File.Exists(fullPath))
+            {
+                File.Delete(fullPath);
+            }
+        }
+
+        return Task.CompletedTask;
+    }
 
     /// <summary>相对路径对应的本地完整路径，并确认它落在存储根目录里；越界或不存在一律报错。</summary>
     private string ResolveFullPath(string relativePath)

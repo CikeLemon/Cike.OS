@@ -6,9 +6,7 @@ import {
   assistantEvents,
   chatMessageFromDto,
   composerToSendDto,
-  elapsedOf,
   filesOf,
-  formatDuration,
   hasAssistantPart,
   hasUserPart,
   mergeEvent,
@@ -27,28 +25,32 @@ import {
 const visionModel: ModelOptionItemDto = { modelProviderId: '1', providerName: '智谱', modelName: 'glm-4v', supportsImages: true }
 const textModel: ModelOptionItemDto = { modelProviderId: '1', providerName: '智谱', modelName: 'glm-4', supportsImages: false }
 
-function event(sequence: number, role: string, contents: ConversationMessageEventItemDto['contents']): ConversationMessageEventItemDto {
-  return { sequence, role, contents }
+function event(id: string, role: string, contents: ConversationMessageEventItemDto['contents']): ConversationMessageEventItemDto {
+  return { id, role, contents }
 }
 
 describe('内容解析', () => {
-  it('文字与文件分别取自 text 与 uri 内容，文件名取附加属性', () => {
+  it('文字取自 text 内容，文件取自 hostedFile 引用、下载地址由存储路径拼出', () => {
     const contents = [
       { $type: 'text', text: '看看这个文件' } as const,
-      { $type: 'uri', uri: '/files/0/a.png', mediaType: 'image/png', additionalProperties: { filename: '截图.png' } } as const,
+      { $type: 'hostedFile', fileId: '5', name: '截图.png', mediaType: 'image/png', additionalProperties: { storagePath: 'abc123' } } as const,
     ]
 
     expect(textOf(contents)).toBe('看看这个文件')
     expect(filesOf(contents)).toEqual([
-      { uri: '/files/0/a.png', mediaType: 'image/png', filename: '截图.png', isImage: true },
+      { uri: '/static_files/abc123', mediaType: 'image/png', filename: '截图.png', isImage: true },
     ])
+  })
+
+  it('没有存储路径的文件引用不产生下载项', () => {
+    expect(filesOf([{ $type: 'hostedFile', fileId: '5', name: 'a.png', mediaType: 'image/png' } as const])).toEqual([])
   })
 
   it('工具调用与结果按调用 Id 配对，顺序按调用发生的先后', () => {
     const events = [
-      event(1, 'assistant', [{ $type: 'functionCall', callId: 'c1', name: 'search', arguments: { q: 'a' } }]),
-      event(2, 'tool', [{ $type: 'functionResult', callId: 'c1', result: 'ok' }]),
-      event(3, 'assistant', [{ $type: 'functionCall', callId: 'c2', name: 'search', arguments: { q: 'b' } }]),
+      event('1', 'assistant', [{ $type: 'functionCall', callId: 'c1', name: 'search', arguments: { q: 'a' } }]),
+      event('2', 'tool', [{ $type: 'functionResult', callId: 'c1', result: 'ok' }]),
+      event('3', 'assistant', [{ $type: 'functionCall', callId: 'c2', name: 'search', arguments: { q: 'b' } }]),
     ]
 
     expect(toolCallsOf(events)).toEqual([
@@ -57,37 +59,14 @@ describe('内容解析', () => {
     ])
   })
 
-  it('工具结果带来的耗时随调用配对；没有耗时的调用不带这个字段', () => {
-    const events = [
-      event(1, 'assistant', [{ $type: 'functionCall', callId: 'c1', name: 'search', arguments: {} }]),
-      { ...event(2, 'tool', [{ $type: 'functionResult', callId: 'c1', result: 'ok' }]), duration: 820 },
-    ]
-
-    expect(toolCallsOf(events)[0].duration).toBe(820)
-    expect(formatDuration(toolCallsOf(events)[0].duration)).toBe('820 毫秒')
-  })
-
-  it('耗时不足一秒写毫秒，否则保留一位小数写秒；没有耗时不显示', () => {
-    expect(formatDuration(undefined)).toBe('')
-    expect(formatDuration(null)).toBe('')
-    expect(formatDuration(0)).toBe('')
-    expect(formatDuration(999)).toBe('999 毫秒')
-    expect(formatDuration(1234)).toBe('1.2 秒')
-  })
-
-  it('消息的耗时是各次模型与工具调用耗时之和，没有记录时为 null', () => {
-    expect(elapsedOf([event(1, 'user', []), event(2, 'assistant', [])])).toBeNull()
-    expect(elapsedOf([{ ...event(2, 'assistant', []), duration: 1500 }, { ...event(3, 'tool', []), duration: 500 }])).toBe(2000)
-  })
-
   it('相对地址拼上接口根地址，完整地址原样返回', () => {
-    expect(resolveFileUrl('/files/0/a.txt', 'https://api.example.com/')).toBe('https://api.example.com/files/0/a.txt')
+    expect(resolveFileUrl('/static_files/abc', 'https://api.example.com/')).toBe('https://api.example.com/static_files/abc')
     expect(resolveFileUrl('https://cdn.example.com/a.txt', 'https://api.example.com')).toBe('https://cdn.example.com/a.txt')
   })
 })
 
 describe('实时推送应用到消息', () => {
-  const base = chatMessageFromDto({ id: '9', sequence: '1', status: MESSAGE_STATUS.InProgress, events: [event(1, 'user', [{ $type: 'text', text: '你好' }])] })
+  const base = chatMessageFromDto({ id: '9', status: MESSAGE_STATUS.InProgress, events: [event('1', 'user', [{ $type: 'text', text: '你好' }])] })
 
   it('文字增量追加到正在生成的文字上', () => {
     const next = applyStreamMessage(base, { event: 'update', data: '你' })
@@ -101,18 +80,18 @@ describe('实时推送应用到消息', () => {
     const streaming = applyStreamMessage(base, { event: 'update', data: '你好呀' })
     const next = applyStreamMessage(streaming, {
       event: 'event',
-      data: JSON.stringify(event(2, 'assistant', [{ $type: 'text', text: '你好呀，很高兴见到你。' }])),
+      data: JSON.stringify(event('2', 'assistant', [{ $type: 'text', text: '你好呀，很高兴见到你。' }])),
     })
 
     expect(next.streaming).toBe('')
-    expect(next.events.map(item => item.sequence)).toEqual([1, 2])
+    expect(next.events.map(item => item.id)).toEqual(['1', '2'])
     expect(textOf(next.events[1]?.contents)).toBe('你好呀，很高兴见到你。')
   })
 
-  it('同一序号的事件只保留最新的一条；状态按名称转换', () => {
+  it('同一 Id 的事件只保留最新的一条；状态按名称转换', () => {
     const replaced = applyStreamMessage(base, {
       event: 'event',
-      data: JSON.stringify(event(1, 'user', [{ $type: 'text', text: '改过了' }])),
+      data: JSON.stringify(event('1', 'user', [{ $type: 'text', text: '改过了' }])),
     })
 
     expect(replaced.events).toHaveLength(1)
@@ -127,7 +106,7 @@ describe('实时推送应用到消息', () => {
       status: MESSAGE_STATUS.WaitingApproval,
       events: [
         ...base.events,
-        event(2, 'assistant', [{ $type: 'functionCall', callId: 'c1', name: 'search', arguments: {} }]),
+        event('2', 'assistant', [{ $type: 'functionCall', callId: 'c1', name: 'search', arguments: {} }]),
       ],
     }
 
@@ -135,13 +114,13 @@ describe('实时推送应用到消息', () => {
     expect(pendingApprovalCalls({ ...waiting, status: MESSAGE_STATUS.InProgress })).toEqual([])
   })
 
-  it('mergeEvent 保持按序号排序', () => {
-    const merged = mergeEvent(
-      [event(2, 'assistant', []), event(3, 'tool', [])],
-      event(1, 'user', []),
-    )
+  it('mergeEvent 按 Id 去重，新事件追加到末尾', () => {
+    const appended = mergeEvent([event('1', 'user', []), event('2', 'assistant', [])], event('3', 'tool', []))
+    expect(appended.map(item => item.id)).toEqual(['1', '2', '3'])
 
-    expect(merged.map(item => item.sequence)).toEqual([1, 2, 3])
+    const replaced = mergeEvent([event('1', 'user', [{ $type: 'text', text: '旧' }])], event('1', 'user', [{ $type: 'text', text: '新' }]))
+    expect(replaced).toHaveLength(1)
+    expect(textOf(replaced[0]?.contents)).toBe('新')
   })
 
   it('一条消息同时包含用户输入与助手回复：用户部分只取 user 事件，助手部分取其余事件', () => {
@@ -149,15 +128,15 @@ describe('实时推送应用到消息', () => {
       ...base,
       status: MESSAGE_STATUS.Completed,
       events: [
-        event(1, 'user', [{ $type: 'text', text: '你好' }]),
-        event(2, 'assistant', [{ $type: 'text', text: '你好呀' }]),
+        event('1', 'user', [{ $type: 'text', text: '你好' }]),
+        event('2', 'assistant', [{ $type: 'text', text: '你好呀' }]),
       ],
     }
 
     expect(hasUserPart(turn)).toBe(true)
     expect(hasAssistantPart(turn)).toBe(true)
     expect(textOf(userContents(turn))).toBe('你好')
-    expect(assistantEvents(turn).map(item => item.sequence)).toEqual([2])
+    expect(assistantEvents(turn).map(item => item.id)).toEqual(['2'])
   })
 
   it('刚发出、还没有任何事件的消息：助手一侧要显示处理中；只有用户输入且已完成的消息不显示助手区域', () => {
@@ -172,10 +151,10 @@ describe('实时推送应用到消息', () => {
 
 describe('SSE 分帧', () => {
   it('按空行切出完整的消息，多行 data 用换行拼接，没收全的部分留到下一次', () => {
-    const first = parseSseChunk('event: event\r\ndata: {"sequence":1}\r\n\r\nevent: update\ndata: 第一行\ndata: 第二行\r\n\r\nevent: status\r\nda')
+    const first = parseSseChunk('event: event\r\ndata: {"id":"1"}\r\n\r\nevent: update\ndata: 第一行\ndata: 第二行\r\n\r\nevent: status\r\nda')
 
     expect(first.messages).toEqual([
-      { event: 'event', data: '{"sequence":1}' },
+      { event: 'event', data: '{"id":"1"}' },
       { event: 'update', data: '第一行\n第二行' },
     ])
     expect(first.rest).toBe('event: status\nda')
@@ -195,7 +174,7 @@ describe('输入区', () => {
   })
 
   it('模型不支持图片时不能带图片', () => {
-    const files = [{ name: 'a.png', mediaType: 'image/png', base64: 'AA==' }]
+    const files = [{ name: 'a.png', mediaType: 'image/png', fileId: '5', storagePath: 'abc' }]
     const state = { text: '看看', files, model: textModel }
 
     expect(validateComposer(state)).toEqual({ files: '所选的模型不支持图片，请换一个模型或去掉图片' })
@@ -212,25 +191,20 @@ describe('输入区', () => {
     expect(pickFiles(picked, visionModel)).toEqual({ accepted: picked, rejectedImages: 0 })
   })
 
-  it('请求体：文字是 text，文件是 data URI，重新生成时带上被取代的消息 Id', () => {
-    const dto = composerToSendDto(
-      {
-        text: ' 你好 ',
-        files: [{ name: 'a.txt', mediaType: 'text/plain', base64: '5YaF5aW9' }],
-        model: visionModel,
-      },
-      '77',
-    )
+  it('请求体：文字是 text，文件是已上传文件的 hostedFile 引用（带存储路径）', () => {
+    const dto = composerToSendDto({
+      text: ' 你好 ',
+      files: [{ name: 'a.txt', mediaType: 'text/plain', fileId: '5', storagePath: 'abc123' }],
+      model: visionModel,
+    })
 
     expect(dto).toEqual({
       contents: [
         { $type: 'text', text: '你好' },
-        { $type: 'data', uri: 'data:text/plain;base64,5YaF5aW9', name: 'a.txt' },
+        { $type: 'hostedFile', fileId: '5', name: 'a.txt', mediaType: 'text/plain', additionalProperties: { storagePath: 'abc123' } },
       ],
       modelProviderId: '1',
       modelName: 'glm-4v',
-      regenerateMessageId: '77',
     })
-    expect(composerToSendDto({ text: '你好', files: [], model: visionModel }).regenerateMessageId).toBeUndefined()
   })
 })

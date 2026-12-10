@@ -2,7 +2,9 @@ using System.Net;
 using System.Net.Http.Json;
 using Cike.OS.Application.Contracts.Conversations.Dtos;
 using Cike.OS.Application.Contracts.Memories.Dtos;
+using Cike.OS.Application.Contracts.ModelProviders.Dtos;
 using Cike.OS.Domain.Shared.Enums;
+using Cike.OS.Domain.Shared.ValueObjects;
 using Cike.Uow;
 using Microsoft.Extensions.AI;
 
@@ -54,7 +56,7 @@ public class MemoryHttpTests(ServiceOpenTestHost host) : IClassFixture<ServiceOp
         host.ChatFactory.ExtractionResponse = """[{"action":"add","id":null,"type":"user","content":"用户是后端开发，主要写 .NET","importance":8}]""";
         host.ChatFactory.EnqueueText("记住了", "好的");
 
-        var providerId = await CreateModelProviderAsync();
+        var providerId = await CreateModelProviderAsync(client);
         var first = await SendAsync(client, providerId, "我是后端开发，主要写 .NET");
         await WaitCompletedAsync(client, first.ConversationId);
 
@@ -75,7 +77,7 @@ public class MemoryHttpTests(ServiceOpenTestHost host) : IClassFixture<ServiceOp
         host.ChatFactory.ExtractionResponse = """[{"action":"add","id":null,"type":"reference","content":"我的 api_key=sk-abcdefghijklmnopqrstuvwxyz","importance":5}]""";
         host.ChatFactory.EnqueueText("好的");
 
-        var providerId = await CreateModelProviderAsync();
+        var providerId = await CreateModelProviderAsync(client);
         var result = await SendAsync(client, providerId, "我的密钥是 api_key=sk-abcdefghijklmnopqrstuvwxyz");
         await WaitCompletedAsync(client, result.ConversationId);
         await WaitForExtractionAsync();
@@ -117,22 +119,26 @@ public class MemoryHttpTests(ServiceOpenTestHost host) : IClassFixture<ServiceOp
     {
         using var scope = host.Services.CreateScope();
         var entries = scope.ServiceProvider.GetRequiredService<Cike.Data.Domain.Repositories.IRepository<Cike.OS.Domain.Entities.MemoryEntry, long>>();
-        var entry = Cike.OS.Domain.Entities.MemoryEntry.Create("dev-user", type, content, 5, 1);
+        var entry = Cike.OS.Domain.Entities.MemoryEntry.Create(Cike.OS.Service.Open.DevelopmentCurrentUser.UserId, type, content, 5, 1);
         await entries.InsertAsync(entry);
         await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().CommitAsync();
         return new MemoryEntryItemDto { Id = entry.Id, Content = entry.Content };
     }
 
-    private async Task<long> CreateModelProviderAsync()
+    /// <summary>走 HTTP 接口创建模型提供方（含一个不支持图片的模型 glm-4）：创建接口会把模型写进缓存，发消息时校验才过得了。</summary>
+    private static async Task<long> CreateModelProviderAsync(HttpClient client)
     {
-        using var scope = host.Services.CreateScope();
-        var providers = scope.ServiceProvider.GetRequiredService<Cike.Data.Domain.Repositories.IRepository<Cike.OS.Domain.Entities.ModelProvider, long>>();
-        var provider = Cike.OS.Domain.Entities.ModelProvider.Create("记忆测试提供方", Cike.OS.Domain.Shared.Enums.ModelProviderProtocol.OpenAIChatCompletion,
-            "https://example.invalid/v1", "sk-test", new Cike.OS.Domain.Shared.ValueObjects.OpenAIChatCompletionModelProviderSetting(),
-            [Cike.OS.Domain.Entities.ModelEntity.Create("glm-4", null, false)]);
-        await providers.InsertAsync(provider);
-        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().CommitAsync();
-        return provider.Id;
+        var created = await client.PostAsJsonAsync("/api/v1/ModelProviders", new CreateModelProviderDto
+        {
+            Name = $"记忆测试提供方-{Guid.NewGuid():N}",
+            Protocol = ModelProviderProtocol.OpenAIChatCompletion,
+            BaseUrl = "https://example.invalid/v1",
+            ApiKey = "sk-test",
+            Setting = new OpenAIChatCompletionModelProviderSetting(),
+            Models = [new ModelItemDto { Name = "glm-4" }],
+        });
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        return long.Parse((await created.Content.ReadFromJsonAsync<string>())!);
     }
 
     private static async Task<SendMessageResultDto> SendAsync(HttpClient client, long providerId, string text)

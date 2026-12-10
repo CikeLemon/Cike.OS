@@ -9,7 +9,7 @@ public class SendMessageDtoValidator : AbstractValidator<SendMessageDto>
     {
         RuleFor(x => x.Contents)
             .NotEmpty().WithMessage("消息内容不能为空。")
-            .Must(x => x.Any(c => (c is TextContent text && !string.IsNullOrWhiteSpace(text.Text)) || c is DataContent))
+            .Must(x => x.Any(c => (c is TextContent text && !string.IsNullOrWhiteSpace(text.Text)) || c is HostedFileContent))
             .WithMessage("消息至少要包含一段文字或一个文件。");
 
         RuleFor(x => x.ModelProviderId).GreaterThan(0).WithMessage("请选择模型提供方。");

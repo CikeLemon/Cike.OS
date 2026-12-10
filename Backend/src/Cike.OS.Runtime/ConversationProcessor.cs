@@ -170,12 +170,12 @@ public sealed class ConversationProcessor(
         var provider = await modelProviders.GetAsync(message.ModelProviderId, ct);
         _state = NewState(message);
         using var chatClient = new FileContentChatClient(
-            new TimingChatClient(chatClientFactory.Create(provider.Protocol, provider.BaseUrl, provider.ApiKey, message.ModelName), _state), fileContentBuilder);
+            chatClientFactory.Create(provider.Protocol, provider.BaseUrl, provider.ApiKey, message.ModelName), fileContentBuilder);
 
         // 工具与记忆都按会话的创建人隔离
         var userId = conversation.CreatedBy.ToString();
         var tools = await toolLoader.LoadAsync(userId, ct);
-        await using var toolSet = await toolFactory.CreateAsync(tools, _state.RecordToolCall, ct);
+        await using var toolSet = await toolFactory.CreateAsync(tools, ct);
 
         var history = new ConversationChatHistoryProvider(events, messages, conversation, _state, StoredAsync);
 
@@ -259,7 +259,8 @@ public sealed class ConversationProcessor(
         var call = events.GetQueryable()
             .Where(x => x.ConversationMessageId == message.Id)
             .ToList()
-            .OrderBy(x => x.Sequence)
+            .OrderBy(x => x.CreatedAt)
+            .ThenBy(x => x.Id)
             .SelectMany(x => x.Contents.OfType<FunctionCallContent>())
             .FirstOrDefault(x => x.CallId == decision.CallId)
             ?? throw new UserFriendlyException("这次工具调用不存在或已经处理过了。");
@@ -280,7 +281,8 @@ public sealed class ConversationProcessor(
     {
         var first = events.GetQueryable()
             .Where(x => x.ConversationMessageId == message.Id)
-            .OrderBy(x => x.Sequence)
+            .OrderBy(x => x.CreatedAt)
+            .ThenBy(x => x.Id)
             .First();
         return new ChatMessage(first.Role, first.Contents);
     }
@@ -288,7 +290,7 @@ public sealed class ConversationProcessor(
     private Task StoredAsync(ConversationMessageEvent created)
     {
         notifier.Publish(new ConversationNotification(created.ConversationMessageId, 0, ConversationNotificationType.Event,
-            System.Text.Json.JsonSerializer.Serialize(new ConversationEventDto(created.Sequence, created.Role.Value, created.Contents, created.Duration), JsonHelper.WebOptions)));
+            System.Text.Json.JsonSerializer.Serialize(new ConversationEventDto(created.Id, created.Role.Value, created.Contents), JsonHelper.WebOptions)));
         return Task.CompletedTask;
     }
 
@@ -313,4 +315,4 @@ public sealed class ConversationProcessor(
 }
 
 /// <summary>推给前端的一条已保存事件。</summary>
-public sealed record ConversationEventDto(int Sequence, string Role, IList<AIContent> Contents, int? Duration);
+public sealed record ConversationEventDto(long Id, string Role, IList<AIContent> Contents);

@@ -34,7 +34,7 @@ public class MemoryExtractionEventHandler(
         }
 
         var messageEvents = await events.ToListAsync(
-            events.GetQueryable().Where(x => x.ConversationMessageId == evt.MessageId).OrderBy(x => x.Sequence), ct);
+            events.GetQueryable().Where(x => x.ConversationMessageId == evt.MessageId).OrderBy(x => x.CreatedAt).ThenBy(x => x.Id), ct);
         var transcript = string.Join(Environment.NewLine, messageEvents.Select(x =>
             $"{(x.Role == ChatRole.User ? "用户" : "助手")}：{string.Join(" ", x.Contents.OfType<TextContent>().Select(c => c.Text))}"));
 

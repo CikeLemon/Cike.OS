@@ -4,10 +4,10 @@ using System.Text;
 using Cike.OS.Application.Contracts.ConversationMessages.Dtos;
 using Cike.OS.Application.Contracts.Conversations.Dtos;
 using Cike.OS.Application.Contracts.ModelProviders.Dtos;
-using Cike.OS.Application.FileStorages;
 using Cike.OS.Domain.Entities;
 using Cike.OS.Domain.Shared.Enums;
 using Cike.OS.Domain.Shared.ValueObjects;
+using Cike.OS.Runtime;
 using Cike.Uow;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,7 +16,7 @@ namespace Cike.OS.Tests;
 
 /// <summary>
 /// 对话运行时的 HTTP 测试：起真实主服务入口，模型换成按脚本回复的假模型。
-/// 覆盖创建会话并发送、回复完成后的消息与事件、文件处理、需要确认的工具调用、停止前的互斥、重新生成、删除。
+/// 覆盖创建会话并发送、回复完成后的消息与事件、文件（先上传再按引用发送）、需要确认的工具调用、停止前的互斥、删除。
 /// </summary>
 public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<ServiceOpenTestHost>
 {
@@ -66,10 +66,8 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
         Assert.Contains(host.ChatFactory.Requests, request => RequestText(request).Contains("第一问") && RequestText(request).Contains("第一次回复"));
         Assert.Equal(2, detail.Messages.Count);
 
-        // 消息序号在会话内从 1 递增，由数据库分配；模型回复的事件带这次模型调用的耗时
+        // 消息序号在会话内从 1 递增，由数据库分配
         Assert.Equal([1L, 2L], detail.Messages.Select(x => x.Sequence).ToList());
-        Assert.All(detail.Messages.Select(x => x.Events[^1]), x => Assert.NotNull(x.Duration));
-        Assert.Null(detail.Messages[0].Events[0].Duration);
     }
 
     private static string RequestText(IList<ChatMessage> request) =>
@@ -93,34 +91,34 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
     {
         var client = await host.CreateClientAsync();
         var providerId = await CreateModelProviderAsync(client);
+        var uploaded = await UploadAsync(client, "a.png", "image/png", [1, 2, 3]);
 
         var response = await client.PostAsJsonAsync(BaseUrl,
-            new SendMessageDto { Contents = [Text("看看这张图"), File("a.png", "image/png", [1, 2, 3])], ModelProviderId = providerId, ModelName = "glm-4" });
+            new SendMessageDto { Contents = [Text("看看这张图"), HostedFile(uploaded)], ModelProviderId = providerId, ModelName = "glm-4" });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("不支持图片", await response.Content.ReadAsStringAsync());
     }
 
     [Fact]
-    public async Task Send_TextFile_ExtractedTextGoesToModelAndFileIsDownloadable()
+    public async Task Send_TextFile_ExtractedTextGoesToModelAndEventKeepsReference()
     {
         var client = await host.CreateClientAsync();
         var providerId = await CreateModelProviderAsync(client);
         host.ChatFactory.EnqueueText("文件里写的是你好");
+        var uploaded = await UploadAsync(client, "notes.txt", "text/plain", Encoding.UTF8.GetBytes("文件里的内容是你好"));
 
-        var result = await SendAsync(client, providerId, Text("总结这个文件"), File("notes.txt", "text/plain", Encoding.UTF8.GetBytes("文件里的内容是你好")));
+        var result = await SendAsync(client, providerId, Text("总结这个文件"), HostedFile(uploaded));
         var detail = await WaitStatusAsync(client, result, ConversationMessageStatus.Completed);
 
-        // 模型看到的是提取出来的文字，而不是文件地址
-        Assert.Contains(host.ChatFactory.Requests, request => RequestText(request).Contains("文件里的内容是你好"));
+        // 模型看到的是提取出来、包在 <file> 标记里的文字，而不是文件引用
+        Assert.Contains(host.ChatFactory.Requests, request =>
+            RequestText(request).Contains("<file name=\"notes.txt\">") && RequestText(request).Contains("文件里的内容是你好"));
 
-        // 历史里记的是访问地址，带上文件名
-        var file = Assert.Single(detail.Messages[0].Events[0].Contents.OfType<UriContent>());
-        Assert.Equal("notes.txt", file.AdditionalProperties?["filename"]?.ToString());
-        var download = await client.GetAsync(file.Uri);
-        Assert.Equal(HttpStatusCode.OK, download.StatusCode);
-        Assert.Equal("attachment", download.Content.Headers.ContentDisposition?.DispositionType);
-        Assert.Equal("文件里的内容是你好", await download.Content.ReadAsStringAsync());
+        // 历史里记的是文件引用（HostedFileContent），不是解析结果
+        var reference = Assert.Single(detail.Messages[0].Events[0].Contents.OfType<HostedFileContent>());
+        Assert.Equal(uploaded.Id.ToString(), reference.FileId);
+        Assert.Equal("notes.txt", reference.Name);
     }
 
     [Fact]
@@ -203,13 +201,37 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
         var client = await host.CreateClientAsync();
         var providerId = await CreateModelProviderAsync(client);
         host.ChatFactory.EnqueueText("收到");
-        var result = await SendAsync(client, providerId, Text("发个文件"), File("a.txt", "text/plain", [65]));
-        var detail = await WaitStatusAsync(client, result, ConversationMessageStatus.Completed);
-        var file = Assert.Single(detail.Messages[0].Events[0].Contents.OfType<UriContent>());
+        var uploaded = await UploadAsync(client, "a.txt", "text/plain", [65]);
+        var result = await SendAsync(client, providerId, Text("发个文件"), HostedFile(uploaded));
+        await WaitStatusAsync(client, result, ConversationMessageStatus.Completed);
+
+        // 关联后可读：文件确实落在这个会话名下
+        using (var scope = host.Services.CreateScope())
+        {
+            var storage = scope.ServiceProvider.GetRequiredService<IFileStorage>();
+            Assert.Equal("A", Encoding.UTF8.GetString(await storage.GetBytesAsync(uploaded.StoragePath)));
+        }
 
         await client.DeleteAsync($"{BaseUrl}/{result.ConversationId}");
 
-        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(file.Uri)).StatusCode);
+        // 删除会话后磁盘文件也被删掉（后台事件异步删，轮询等待）
+        using var after = host.Services.CreateScope();
+        var storage2 = after.ServiceProvider.GetRequiredService<IFileStorage>();
+        var gone = false;
+        for (var i = 0; i < 50 && !gone; i++)
+        {
+            try
+            {
+                await storage2.GetBytesAsync(uploaded.StoragePath);
+                await Task.Delay(100);
+            }
+            catch (Exception)
+            {
+                gone = true;
+            }
+        }
+
+        Assert.True(gone, "删除会话后文件仍在磁盘上。");
     }
 
     [Fact]
@@ -227,10 +249,13 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
         Assert.Contains("event: event", body);
         Assert.Contains("\"role\":\"assistant\"", body);
         Assert.Contains("\"$type\":\"text\"", body);
+        // 事件负载带 Id（用于前端去重与排序），不再有 sequence / duration
+        Assert.Contains("\"id\":", body);
+        Assert.DoesNotContain("\"sequence\":", body);
+        Assert.DoesNotContain("\"duration\":", body);
 
         // 推给浏览器的内容里，中文按 JSON 的 \u 转义保存
         Assert.Contains("\\u4F60\\u597D", body);
-        Assert.Contains("\"sequence\":2", body);
     }
 
     [Fact]
@@ -250,38 +275,24 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
         var toolResult = Assert.Single(events[2].Contents.OfType<FunctionResultContent>());
         Assert.Equal("call-plain", toolResult.CallId);
         Assert.Equal("普通工具执行完了。", Assert.Single(events[3].Contents.OfType<TextContent>()).Text);
-
-        // 模型回复记模型调用的耗时，工具结果记工具调用的耗时，用户输入没有
-        Assert.NotNull(events[1].Duration);
-        Assert.NotNull(events[2].Duration);
-        Assert.Null(events[0].Duration);
     }
 
     [Fact]
-    public async Task Send_WithFileAddressOutsideStorageOrNotOwned_Returns400()
+    public async Task Send_WithUnknownFileId_Returns400()
     {
         var client = await host.CreateClientAsync();
         var providerId = await CreateModelProviderAsync(client);
 
-        // 地址形状不是本服务生成的（路径里带上级目录）：直接拒绝，不会拿它去读磁盘
-        var escaping = await client.PostAsJsonAsync(BaseUrl, new SendMessageDto
+        // 引用一个不存在的文件 Id：整条请求被拒绝，不会进入处理
+        var response = await client.PostAsJsonAsync(BaseUrl, new SendMessageDto
         {
-            Contents = [new UriContent(new Uri("/files/../../appsettings.json", UriKind.Relative), "text/plain"), new TextContent("读这个文件")],
+            Contents = [new HostedFileContent("999999999999") { Name = "ghost.txt", MediaType = "text/plain" }, new TextContent("读这个文件")],
             ModelProviderId = providerId,
             ModelName = "glm-4",
         });
-        Assert.Equal(HttpStatusCode.BadRequest, escaping.StatusCode);
-        Assert.Contains("文件地址无效", await escaping.Content.ReadAsStringAsync());
 
-        // 形状正确但这个会话里没有保存过这个文件
-        var missing = await client.PostAsJsonAsync(BaseUrl, new SendMessageDto
-        {
-            Contents = [new UriContent(new Uri("/files/0/0123456789abcdef0123456789abcdef.txt", UriKind.Relative), "text/plain"), new TextContent("读这个文件")],
-            ModelProviderId = providerId,
-            ModelName = "glm-4",
-        });
-        Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
-        Assert.Contains("文件不存在", await missing.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("文件不存在", await response.Content.ReadAsStringAsync());
     }
 
     [Fact]
@@ -316,15 +327,8 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
     public async Task UploadFile_WithoutConversation_SavesFileAndReturnsRecord()
     {
         var client = await host.CreateClientAsync();
-        var content = new MultipartFormDataContent
-        {
-            { new ByteArrayContent(Encoding.UTF8.GetBytes("上传的内容")) { Headers = { ContentType = new("text/plain") } }, "files", "notes.txt" },
-        };
+        var file = await UploadAsync(client, "notes.txt", "text/plain", Encoding.UTF8.GetBytes("上传的内容"));
 
-        var response = await client.PostAsync($"{BaseUrl}/UploadConversationFile", content);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var file = Assert.Single((await response.Content.ReadFromJsonAsync<List<ConversationFileDto>>())!);
         Assert.Equal("notes.txt", file.Name);
         Assert.Equal(Encoding.UTF8.GetByteCount("上传的内容"), file.Size);
         Assert.Equal("text/plain", file.MimeType);
@@ -343,14 +347,8 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
         var client = await host.CreateClientAsync();
         var conversationId = await CreateConversationAsync();
 
-        var content = new MultipartFormDataContent
-        {
-            { new ByteArrayContent(Encoding.UTF8.GetBytes("会话里的文件")) { Headers = { ContentType = new("text/plain") } }, "files", "a.txt" },
-        };
-        var response = await client.PostAsync($"{BaseUrl}/UploadConversationFile?conversationId={conversationId}", content);
+        var file = await UploadAsync(client, "a.txt", "text/plain", Encoding.UTF8.GetBytes("会话里的文件"), conversationId);
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var file = Assert.Single((await response.Content.ReadFromJsonAsync<List<ConversationFileDto>>())!);
         Assert.Equal(conversationId, file.ConversationId);
         Assert.Equal(0, file.ConversationMessageId);
 
@@ -425,7 +423,22 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
 
     private static TextContent Text(string text) => new(text);
 
-    private static DataContent File(string name, string mimeType, byte[] bytes) => new(bytes, mimeType) { Name = name };
+    /// <summary>走独立上传接口存一个文件，返回它的记录（含 Id 与存储路径）。</summary>
+    private static async Task<ConversationFileDto> UploadAsync(HttpClient client, string name, string mimeType, byte[] bytes, long? conversationId = null)
+    {
+        var content = new MultipartFormDataContent
+        {
+            { new ByteArrayContent(bytes) { Headers = { ContentType = new(mimeType) } }, "files", name },
+        };
+        var url = conversationId is null ? $"{BaseUrl}/UploadConversationFile" : $"{BaseUrl}/UploadConversationFile?conversationId={conversationId}";
+        var response = await client.PostAsync(url, content);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return Assert.Single((await response.Content.ReadFromJsonAsync<List<ConversationFileDto>>())!);
+    }
+
+    /// <summary>把一个已上传的文件变成发送请求里的引用。</summary>
+    private static HostedFileContent HostedFile(ConversationFileDto file) =>
+        new(file.Id.ToString()) { Name = file.Name, MediaType = file.MimeType };
 
     private static Task<HttpResponseMessage> PostMessageAsync(HttpClient client, long conversationId, long providerId, string modelName, AIContent[] contents) =>
         client.PostAsJsonAsync($"{BaseUrl}/{conversationId}/SendMessage",
@@ -436,7 +449,7 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
     {
         var created = await client.PostAsJsonAsync("/api/v1/ModelProviders", new CreateModelProviderDto
         {
-            Name = "测试提供方",
+            Name = $"测试提供方-{Guid.NewGuid():N}",
             Protocol = ModelProviderProtocol.OpenAIChatCompletion,
             BaseUrl = "https://example.invalid/v1",
             ApiKey = "sk-test",
@@ -447,7 +460,7 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
         return long.Parse((await created.Content.ReadFromJsonAsync<string>())!);
     }
 
-    /// <summary>直接写入一个空会话，返回它的 Id（上传文件只需要一个真实存在的会话 id）。</summary>
+    /// <summary>直接写入一个空会话，返回它的 Id（带会话上传文件只需要一个真实存在、属于当前用户的会话 id）。</summary>
     private async Task<long> CreateConversationAsync()
     {
         using var scope = host.Services.CreateScope();

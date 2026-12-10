@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Plus } from '@lucide/vue'
 import { toast } from 'vue-sonner'
-import type { ConversationDetailDto, ConversationItemDto, ModelOptionItemDto, SendMessageDto } from '@/api'
+import type { ConversationDetailDto, ConversationItemDto, ModelOptionItemDto } from '@/api'
 import {
   deleteApiV1ConversationsById,
   getApiV1ConversationsById,
@@ -26,7 +26,6 @@ import {
   hasAssistantPart,
   hasUserPart,
   isMessageBusy,
-  userContents,
   type ChatMessage,
   type ComposerFile,
 } from '@/lib/conversation'
@@ -161,41 +160,9 @@ async function send(text: string, files: ComposerFile[]) {
     return
   }
 
-  messages.value.push({ id: data.messageId, sequence: '', status: MESSAGE_STATUS.InProgress, errorMessage: null, events: [], streaming: '' })
+  messages.value.push({ id: data.messageId, status: MESSAGE_STATUS.InProgress, errorMessage: null, events: [], streaming: '' })
   follow(data.messageId)
   loadConversations()
-}
-
-async function regenerate(message: ChatMessage) {
-  if (!model.value) return
-
-  // 重新生成：把这条回复对应的用户输入原样再发一遍，旧的回复被新的取代。用户输入就在同一条消息里，找不到时再往前找
-  const index = messages.value.indexOf(message)
-  let userMessage: ChatMessage | undefined = message
-  for (let i = index - 1; i >= 0 && !hasUserPart(userMessage); i--) {
-    userMessage = messages.value[i]
-  }
-  if (!userMessage || !hasUserPart(userMessage)) return
-
-  const contents = userContents(userMessage)
-  const dto: SendMessageDto = {
-    contents,
-    modelProviderId: model.value.modelProviderId ?? '',
-    modelName: model.value.modelName ?? '',
-    regenerateMessageId: message.id,
-  }
-
-  sending.value = true
-  const { data, error } = await postApiV1ConversationsByIdSendMessage({ path: { id: conversationId.value ?? '' }, body: dto })
-  sending.value = false
-  if (error || !data?.messageId) {
-    toast.error(await getErrorMessage(error))
-    return
-  }
-
-  const placeholder: ChatMessage = { id: data.messageId, sequence: '', status: MESSAGE_STATUS.InProgress, errorMessage: null, events: [], streaming: '' }
-  messages.value = messages.value.map(item => (item.id === message.id ? placeholder : item))
-  follow(data.messageId)
 }
 
 async function stop() {
@@ -340,15 +307,13 @@ watch(
           <p v-else-if="!loading && messages.length === 0" class="text-muted-foreground text-sm">这个会话还没有消息</p>
 
           <!-- 一条助手消息里既有用户这一轮的输入，也有助手的回复：分成上下两块显示 -->
-          <div v-for="(message, index) in messages" :key="message.id" class="grid gap-3">
+          <div v-for="message in messages" :key="message.id" class="grid gap-3">
             <UserMessage v-if="hasUserPart(message)" :message="message" @copy="copy" />
             <AssistantMessage
               v-if="hasAssistantPart(message)"
               :message="message"
-              :can-regenerate="index === messages.length - 1 && !busy"
               :deciding-call-id="decidingCallId"
               @copy="copy"
-              @regenerate="regenerate(message)"
               @decide="decide"
             />
           </div>

@@ -6,6 +6,7 @@ import type {
   ErrorContent,
   FunctionCallContent,
   FunctionResultContent,
+  HostedFileContent,
   MemoryEntryStatus,
   MemoryType,
   ModelOptionItemDto,
@@ -81,6 +82,7 @@ export type EventContent =
   | TextContent
   | DataContent
   | UriContent
+  | HostedFileContent
   | FunctionCallContent
   | FunctionResultContent
   | ToolApprovalRequestContent
@@ -110,8 +112,6 @@ export interface ToolCallView {
   /** 工具结果；还没有结果时为 undefined。 */
   result?: unknown
   hasResult: boolean
-  /** 这次工具调用的耗时（毫秒），随结果一起保存；还没有结果时没有。 */
-  duration?: number | null
 }
 
 export function textOf(contents: RawContent[] | null | undefined): string {
@@ -124,19 +124,21 @@ export function textOf(contents: RawContent[] | null | undefined): string {
 
 export function filesOf(contents: RawContent[] | null | undefined): FileView[] {
   return asKnownAll(contents)
-    .filter(content => content.$type === 'uri')
+    .filter(content => content.$type === 'hostedFile')
     .map(content => ({
-      uri: content.uri ?? '',
+      uri: fileAccessUri(content.additionalProperties?.storagePath),
       mediaType: content.mediaType ?? 'application/octet-stream',
-      filename: filenameOf(content.additionalProperties),
+      filename: content.name || '文件',
       isImage: (content.mediaType ?? '').startsWith('image/'),
     }))
     .filter(file => file.uri)
 }
 
-function filenameOf(properties: Record<string, unknown> | null | undefined): string {
-  const name = properties?.filename
-  return typeof name === 'string' && name ? name : '文件'
+/** 会话文件由后端以 /static_files/{存储路径} 静态提供；发送时把存储路径存在引用的附加属性里。 */
+export const FILE_ACCESS_PREFIX = '/static_files'
+
+export function fileAccessUri(storagePath: unknown): string {
+  return typeof storagePath === 'string' && storagePath ? `${FILE_ACCESS_PREFIX}/${storagePath}` : ''
 }
 
 /** 把一条消息的事件里的工具调用与结果按调用 Id 配对，按发生顺序排列。 */
@@ -164,7 +166,6 @@ export function toolCallsOf(events: ConversationMessageEventItemDto[]): ToolCall
         if (call) {
           call.result = content.result
           call.hasResult = true
-          call.duration = event.duration
         }
       }
     }
@@ -173,22 +174,9 @@ export function toolCallsOf(events: ConversationMessageEventItemDto[]): ToolCall
   return calls
 }
 
-/** 把毫秒写成给人看的耗时：不足一秒写毫秒，否则保留一位小数写秒；没有耗时时返回空串。 */
-export function formatDuration(milliseconds?: number | null): string {
-  if (typeof milliseconds !== 'number' || milliseconds <= 0) return ''
-  return milliseconds < 1000 ? `${milliseconds} 毫秒` : `${(milliseconds / 1000).toFixed(1)} 秒`
-}
-
-/** 一条消息里模型与工具各次调用的耗时合计（毫秒）；一次都没记到时为 null。 */
-export function elapsedOf(events: ConversationMessageEventItemDto[]): number | null {
-  const durations = events.map(event => event.duration).filter((duration): duration is number => typeof duration === 'number')
-  return durations.length === 0 ? null : durations.reduce((sum, duration) => sum + duration, 0)
-}
-
 /** 页面里的一条助手消息：已保存的事件加上正在生成的文字。 */
 export interface ChatMessage {
   id: string
-  sequence: string
   status: number
   errorMessage: string | null
   events: ConversationMessageEventItemDto[]
@@ -199,21 +187,21 @@ export interface ChatMessage {
 export function chatMessageFromDto(dto: ConversationMessageItemDto): ChatMessage {
   return {
     id: dto.id ?? '',
-    sequence: dto.sequence ?? '',
     status: dto.status ?? MESSAGE_STATUS.InProgress,
     errorMessage: dto.errorMessage ?? null,
-    events: [...(dto.events ?? [])].sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0)),
+    // 事件已由服务端按发生顺序排好，这里保持原顺序
+    events: [...(dto.events ?? [])],
     streaming: '',
   }
 }
 
-/** 合并一条实时推送过来的事件：同一序号只保留最新的一条。 */
+/** 合并一条实时推送过来的事件：同一 Id 只保留最新的一条，新事件追加到末尾。 */
 export function mergeEvent(
   events: ConversationMessageEventItemDto[],
   incoming: ConversationMessageEventItemDto,
 ): ConversationMessageEventItemDto[] {
-  const rest = events.filter(event => event.sequence !== incoming.sequence)
-  return [...rest, incoming].sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0))
+  const rest = events.filter(event => event.id !== incoming.id)
+  return [...rest, incoming]
 }
 
 /** 把一条实时推送应用到消息上，返回新的消息对象。 */
@@ -242,7 +230,7 @@ function parseStreamEvent(json: string): ConversationMessageEventItemDto | null 
     const parsed: unknown = JSON.parse(json)
     if (!parsed || typeof parsed !== 'object') return null
     const record = parsed as Partial<ConversationMessageEventItemDto>
-    return typeof record.sequence === 'number' ? record as ConversationMessageEventItemDto : null
+    return record.id != null ? record as ConversationMessageEventItemDto : null
   } catch {
     return null
   }
@@ -287,8 +275,10 @@ export function resolveFileUrl(uri: string, apiBaseUrl: string): string {
 export interface ComposerFile {
   name: string
   mediaType: string
-  /** 文件内容的 base64，不带 data URI 前缀。 */
-  base64: string
+  /** 上传后拿到的会话文件 Id：发送时作为 HostedFileContent 的引用。 */
+  fileId: string
+  /** 存储相对路径：用于事后拼出下载地址。 */
+  storagePath: string
 }
 
 export interface ComposerState {
@@ -323,42 +313,27 @@ export function pickFiles<T extends { mediaType: string }>(
   return { accepted, rejectedImages }
 }
 
-export function dataUriOf(file: { mediaType: string; base64: string }): string {
-  return `data:${file.mediaType || 'application/octet-stream'};base64,${file.base64}`
-}
-
-/** 发送消息的请求体：文字是 TextContent，文件是 DataContent（内容放在 data URI 里）。 */
-export function composerToSendDto(state: ComposerState, regenerateMessageId?: string | null): SendMessageDto {
+/** 发送消息的请求体：文字是 TextContent，文件是已上传文件的引用（HostedFileContent）。 */
+export function composerToSendDto(state: ComposerState): SendMessageDto {
   const contents: NonNullable<SendMessageDto['contents']> = []
   if (state.text.trim()) {
     contents.push({ $type: 'text', text: state.text.trim() })
   }
   for (const file of state.files) {
     contents.push({
-      $type: 'data',
-      uri: dataUriOf(file),
+      $type: 'hostedFile',
+      fileId: file.fileId,
       name: file.name,
+      mediaType: file.mediaType,
+      // 存下存储路径，刷新后仍能从事件里拼出下载地址
+      additionalProperties: { storagePath: file.storagePath },
     })
   }
   return {
     contents,
     modelProviderId: state.model?.modelProviderId ?? '',
     modelName: state.model?.modelName ?? '',
-    regenerateMessageId: regenerateMessageId ?? undefined,
   }
-}
-
-/** 读一个文件为 base64（不带前缀）。 */
-export function fileToComposerFile(file: Blob, name: string): Promise<ComposerFile> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onerror = () => reject(reader.error)
-    reader.onload = () => {
-      const result = typeof reader.result === 'string' ? reader.result : ''
-      resolve({ name, mediaType: file.type || 'application/octet-stream', base64: result.split(',')[1] ?? '' })
-    }
-    reader.readAsDataURL(file)
-  })
 }
 
 export interface StreamMessage {

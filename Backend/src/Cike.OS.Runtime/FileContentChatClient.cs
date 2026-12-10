@@ -1,15 +1,13 @@
-using Microsoft.Extensions.AI;
-
 namespace Cike.OS.Runtime;
 
 /// <summary>
-/// 交给模型之前把消息里的会话文件换成模型能理解的内容：
-/// 历史里记的是文件的访问地址，模型不能直接用它；图片换成内容或保留地址，文档换成提取出的文字。
-/// 一次处理过程中同一个文件只解析一次。
+/// 交给模型之前把消息里引用的会话文件换成模型能理解的内容：
+/// 历史里记的是文件引用（HostedFileContent），模型不能直接用它；按 FileId 查出文件，
+/// 图片换成内容或保留地址，文档换成提取出的文字。一次处理过程中同一个文件只解析一次。
 /// </summary>
 internal sealed class FileContentChatClient(IChatClient inner, ConversationFileContentBuilder builder) : DelegatingChatClient(inner)
 {
-    private readonly Dictionary<string, List<AIContent>> _cache = new(StringComparer.Ordinal);
+    private readonly Dictionary<long, List<AIContent>> _cache = new();
 
     public override async Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -35,13 +33,12 @@ internal sealed class FileContentChatClient(IChatClient inner, ConversationFileC
 
             foreach (var content in message.Contents)
             {
-                if (content is UriContent file && file.Uri.OriginalString.Contains(LocalConversationFileStorage.RequestPath + "/", StringComparison.Ordinal))
+                if (content is HostedFileContent { FileId: not null } file && long.TryParse(file.FileId, out var fileId))
                 {
-                    var key = file.Uri.OriginalString;
-                    if (!_cache.TryGetValue(key, out var expanded))
+                    if (!_cache.TryGetValue(fileId, out var expanded))
                     {
-                        expanded = await builder.BuildAsync(file, ct);
-                        _cache[key] = expanded;
+                        expanded = await builder.BuildAsync(fileId, ct);
+                        _cache[fileId] = expanded;
                     }
 
                     contents.AddRange(expanded);

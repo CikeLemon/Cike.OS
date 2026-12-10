@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Paperclip, Square, X } from '@lucide/vue'
+import { LoaderCircle, Paperclip, Square, X } from '@lucide/vue'
 import { toast } from 'vue-sonner'
-import type { ModelOptionItemDto } from '@/api'
+import { type ModelOptionItemDto, postApiV1ConversationsUploadConversationFile } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import {
-  fileToComposerFile,
   pickFiles,
   validateComposer,
   type ComposerFile,
 } from '@/lib/conversation'
+import { getErrorMessage } from '@/lib/errors'
 
 const props = defineProps<{
   model: ModelOptionItemDto | null
@@ -31,11 +31,12 @@ const emit = defineEmits<{
 const text = ref('')
 const files = ref<ComposerFile[]>([])
 const showErrors = ref(false)
+const uploading = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
 
 const errors = computed(() => (showErrors.value ? validateComposer({ text: text.value, files: files.value, model: model.value }) : {}))
-// 有文字或有文件都能发送
-const canSend = computed(() => !props.busy && (text.value.trim().length > 0 || files.value.length > 0))
+// 有文字或有文件都能发送（上传中不能发）
+const canSend = computed(() => !props.busy && !uploading.value && (text.value.trim().length > 0 || files.value.length > 0))
 
 function modelKey(item: ModelOptionItemDto): string {
   return `${item.modelProviderId ?? ''}|${item.modelName ?? ''}`
@@ -84,8 +85,29 @@ async function onFilesPicked(event: Event) {
   if (rejectedImages > 0) {
     toast.warning(`所选的模型不支持图片，已忽略 ${rejectedImages} 个图片文件`)
   }
+  if (accepted.length === 0) return
 
-  files.value = [...files.value, ...(await Promise.all(accepted.map(item => fileToComposerFile(item.file, item.name))))]
+  // 选完即上传：拿到会话文件 Id，发送时只带引用，不再把文件字节塞进请求体
+  uploading.value = true
+  try {
+    const { data, error } = await postApiV1ConversationsUploadConversationFile({
+      body: { files: accepted.map(item => item.file) },
+    })
+    if (error || !data) {
+      toast.error(await getErrorMessage(error))
+      return
+    }
+
+    const uploaded: ComposerFile[] = data.map(file => ({
+      name: file.name ?? '文件',
+      mediaType: file.mimeType ?? 'application/octet-stream',
+      fileId: String(file.id ?? ''),
+      storagePath: file.storagePath ?? '',
+    }))
+    files.value = [...files.value, ...uploaded]
+  } finally {
+    uploading.value = false
+  }
 }
 
 function removeFile(index: number) {
@@ -121,10 +143,14 @@ function removeFile(index: number) {
 
       <div class="flex items-center gap-2 p-2">
         <input ref="fileInput" type="file" multiple class="hidden" @change="onFilesPicked" />
-        <Button type="button" variant="ghost" size="icon-sm" title="添加文件" @click="fileInput?.click()">
+        <Button type="button" variant="ghost" size="icon-sm" title="添加文件" :disabled="uploading" @click="fileInput?.click()">
           <Paperclip />
           <span class="sr-only">添加文件</span>
         </Button>
+        <span v-if="uploading" class="text-muted-foreground flex items-center gap-1 text-xs">
+          <LoaderCircle class="size-3.5 animate-spin" />
+          上传中…
+        </span>
 
         <Select v-if="models.length > 0" v-model="modelValue">
           <SelectTrigger size="sm" class="ml-auto w-auto max-w-64 gap-1 border-0 px-2 text-xs shadow-none" aria-label="模型">

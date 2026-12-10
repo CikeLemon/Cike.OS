@@ -11,7 +11,7 @@ public class ConversationRuntimeEventHandler(
     IRepository<ConversationMessage, long> messages,
     IReadOnlyRepository<Conversation, long> conversations,
     IConversationProcessor processor,
-    IConversationFileStorage fileStorage,
+    IFileStorage fileStorage,
     ILocalEventBus eventBus,
     ICurrentTenant currentTenant)
 {
@@ -49,7 +49,7 @@ public class ConversationRuntimeEventHandler(
 
     [LocalEventHandler]
     public Task DeleteFilesAsync(ConversationDeletedEvent evt, CancellationToken ct = default) =>
-        fileStorage.DeleteConversationAsync(evt.StoragePaths, ct);
+        fileStorage.DeleteAsync(evt.StoragePaths, ct);
 
     /// <summary>会话属于创建它的用户；记忆条目按字符串用户 Id 归属。</summary>
     private async Task<string> OwnerOfAsync(long conversationId, CancellationToken ct) =>

@@ -93,25 +93,8 @@ public class CikeOSServiceOpenModule : CikeModule
 
         context.GetApplicationBuilder().UseMultiTenant();
 
-        // 会话文件：本地磁盘目录开放为 /files 静态访问。图片允许浏览器直接打开，其他类型一律按附件下载，
+        // 会话文件：本地磁盘目录开放为 /{StorageDirectory} 静态访问。图片允许浏览器直接打开，其他类型一律按附件下载，
         // 避免上传的网页类文件在站内被直接运行。
-        var runtimeOptions = context.GetApplicationBuilder().ApplicationServices.GetRequiredService<IOptions<RuntimeOptions>>().Value;
-        Directory.CreateDirectory(runtimeOptions.FileStorageRoot);
-        context.GetApplicationBuilder().UseStaticFiles(new StaticFileOptions
-        {
-            FileProvider = new PhysicalFileProvider(Path.GetFullPath(runtimeOptions.FileStorageRoot)),
-            RequestPath = LocalConversationFileStorage.RequestPath,
-            OnPrepareResponse = ctx =>
-            {
-                ctx.Context.Response.Headers.XContentTypeOptions = "nosniff";
-                if (ctx.Context.Response.ContentType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) != true)
-                {
-                    ctx.Context.Response.Headers.ContentDisposition = $"attachment; filename*=UTF-8''{Uri.EscapeDataString(Path.GetFileName(ctx.File.Name))}";
-                }
-            },
-        });
-
-        // 通用文件存储：本地磁盘目录开放为 /{StorageDirectory} 静态访问，响应头沿用会话文件那套安全策略
         var fileStorageOptions = context.GetApplicationBuilder().ApplicationServices
             .GetRequiredService<IOptions<FileStorageOptions>>().Value;
         Directory.CreateDirectory(fileStorageOptions.StorageDirectory);

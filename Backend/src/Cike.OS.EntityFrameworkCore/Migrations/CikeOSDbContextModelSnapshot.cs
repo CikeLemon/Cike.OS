@@ -332,9 +332,6 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
                         .HasColumnName("CreatedBy")
                         .HasComment("CreatedBy");
 
-                    b.Property<int?>("Duration")
-                        .HasColumnType("int");
-
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("IsDeleted");
@@ -343,9 +340,6 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
                         .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("varchar(32)");
-
-                    b.Property<int>("Sequence")
-                        .HasColumnType("int");
 
                     b.Property<long>("TenantId")
                         .HasColumnType("bigint")
@@ -369,7 +363,7 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
 
                     b.HasIndex("UpdatedBy");
 
-                    b.HasIndex("ConversationMessageId", "Sequence");
+                    b.HasIndex("ConversationMessageId", "CreatedAt");
 
                     b.ToTable("ConversationMessageEvents", (string)null);
                 });

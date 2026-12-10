@@ -66,14 +66,14 @@ public class ConversationQueryHandler(
                 events.GetQueryable()
                     .Where(x => messageList.Select(m => m.Id).ToList().Contains(x.ConversationMessageId))
                     .OrderBy(x => x.ConversationMessageId)
-                    .ThenBy(x => x.Sequence), ct);
+                    .ThenBy(x => x.CreatedAt)
+                    .ThenBy(x => x.Id), ct);
             // 事件里的内容是多态的 AIContent，直接引用实体上的列表：按声明类型逐个复制会丢掉文字、文件这些具体类型
             var eventItems = eventList.Select(x => new ConversationMessageEventItemDto
             {
-                Sequence = x.Sequence,
+                Id = x.Id,
                 Role = x.Role.Value,
                 Contents = x.Contents,
-                Duration = x.Duration,
             }).ToList();
 
             // 事件按所属消息分组

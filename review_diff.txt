@@ -1,0 +1,2135 @@
+diff --git a/Backend/AGENTS.md b/Backend/AGENTS.md
+index 27c34af..af5e7b3 100644
+--- a/Backend/AGENTS.md
++++ b/Backend/AGENTS.md
+@@ -17,11 +17,11 @@
+ - 手写 JSON 序列化/反序列化（EF 值转换等）一律走 `Domain.Shared/Json/JsonHelper`，不要各自传 `(JsonSerializerOptions?)null`：它的默认选项开着 `AllowOutOfOrderMetadataProperties`（MySQL json 列会重排成员，多态判别键 `type` 不保证在首位），关掉就会在线上读不出来。
+ - **多态值对象不要声明名为 `Type` 的属性**：Web 端 JSON 是 camelCase，`Type` 会变成 `type` 与判别键撞名（STJ 抛「conflicts with an existing metadata property name」，swagger 500）。也不要换成别的名字在基类上放「当前是哪个子类型」的投影属性（做过一版 `[JsonIgnore]` 的 `Protocol` 投影，用户否决后已删）：它是哪个子类就已经说明了类型，需要判断时直接用 `is` / 类型模式匹配（先例 `ModelProviderSetting` 与 `ModelProviderSettingRules`）。另：读侧实体 → DTO 一律走 Mapster `Adapt`（框架 README 的最佳实践），不要手写逐字段映射；含多态值对象也不例外——源和目标属性声明类型相同（都是抽象基类）时 Mapster 直接引用赋值，已实测（先例 `ModelProviderQueryHandler` / `ToolQueryHandler`）。需要回填的派生字段（如列表里要显示的标签名称）在 `Adapt` 之后单独赋值，跨表名称一次批量取回再填。**例外：元素是多态类型的集合（如 `IList<AIContent>`）不要 `Adapt`**——Mapster 会按声明类型逐个深拷贝元素，`$type` 与子类字段全部丢失（2026-12-05 实测：事件内容经 `Adapt` 后只剩 `annotations/additionalProperties`）。这种属性直接引用实体上的列表（先例 `ConversationQueryHandler.GetDetailAsync`）。
+ - 新用例 → Application 定义 Command/Query、Validator 与 `[LocalEventHandler]` Handler，Contracts 仅保留对外 DTO；通过 `ILocalEventBus.PublishAsync` 执行，不增加转发 AppService
+-- **AI 运行时代码 → `Cike.OS.Runtime`**（独立类库：Application 依赖它，它依赖 Domain / Memory / Caching / Vector，不依赖 Application / EF）。可替换的外部依赖一律抽接口，测试用假实现替换，不碰真模型 / Milvus / MCP。对话运行时的接缝：`IConversationProcessor`（处理一条助手消息：模型循环、工具、保存事件、等待确认、停止）、`IChatClientFactory`（按协议建 `IChatClient`）、`IEnabledToolLoader` / `IConversationToolFactory`（用户启用的工具 → 模型可调用的函数）、`IConversationEventNotifier`（进程内 SSE 通知）、`IConversationFileStorage`（会话文件落盘与访问地址）。运行时约定（2026-12-05 实测）：
+-  - 一条助手消息 = 一次处理过程，它的事件里**第一条是用户输入**（`role = user`），其后才是模型的回复、工具调用与结果（ADR 0003）；事件只追加，由自定义 `ChatHistoryProvider` 在每次模型调用后写入，所以要打开 `ChatClientAgentOptions.RequirePerServiceCallChatHistoryPersistence`。
++- **AI 运行时代码 → `Cike.OS.Runtime`**（独立类库：Application 依赖它，它依赖 Domain / Memory / Caching / Vector，不依赖 Application / EF）。可替换的外部依赖一律抽接口，测试用假实现替换，不碰真模型 / Milvus / MCP。对话运行时的接缝：`IConversationProcessor`（处理一条助手消息：模型循环、工具、保存事件、等待确认、停止）、`IChatClientFactory`（按协议建 `IChatClient`）、`IEnabledToolLoader` / `IConversationToolFactory`（用户启用的工具 → 模型可调用的函数）、`IConversationEventNotifier`（进程内 SSE 通知）、`IFileStorage`（会话文件落盘、读取与访问地址；接口在 Runtime，应用层上传与运行时读取共用同一实现，本地实现 `LocalFileStorage` 在 Application）。运行时约定（2026-12-05 实测）：
++  - 一条助手消息 = 一次处理过程，它的事件里**第一条是用户输入**（`role = user`），其后才是模型的回复、工具调用与结果（ADR 0003）；事件只追加，由自定义 `ChatHistoryProvider` 在每次模型调用后写入，所以要打开 `ChatClientAgentOptions.RequirePerServiceCallChatHistoryPersistence`。事件**不存序号与耗时**，重放按 `CreatedAt, Id` 排序（ADR 0007）；`ConversationMessage.Sequence`（会话内消息序号，触发器分配）是另一回事，保留。
+   - **会话属于创建它的用户**：所有权判断统一用审计字段 `Conversation.CreatedBy`（long）与 `ICurrentUser.Id` 解析出的用户 Id 比较（`currentUser.GetUserId()`），会话上不另设 UserId；`ConversationMember` 表保留、当前不写数据。
+   - **消息序号 `ConversationMessage.Sequence` 由数据库触发器分配**（ADR 0004）：程序不计算、不赋值，EF 配成插入时生成并回读；测试库（SQLite）由 `SqliteConversationSequenceInterceptor` 按同一规则分配。
+-  - **事件耗时**：模型回复事件记那次模型调用的耗时（`TimingChatClient` 包在最里层计时），工具结果事件记那次工具调用的耗时（`TimedAIFunction` 包一层，按工具名排队、按调用 Id 对上）；都存在 `ConversationMessageEvent.Duration`（毫秒）。
++  - **会话文件**：独立上传接口存盘并插入 `ConversationFile`（独立聚合根），发送消息时内容里用 `HostedFileContent`（`FileId` 指向它）引用；`SendAsync` 补上文件的会话 Id 与消息 Id，并把用户输入（含引用、不解析）存成第一个事件。真正交给模型时 `FileContentChatClient` 认 `HostedFileContent`、`ConversationFileContentBuilder`（Scoped，按 Id 查库）读取：文本类/PDF/Word 提取文字包成 `<file name="…">…</file>`，图片/音频以 `DataContent`（或按 `ImageDelivery` 配置以地址）交给模型，其余只给文件名。存储走 `IFileStorage`（`static_files`，`/static_files` 静态访问）；删除会话时按记录的 `StoragePath` 删盘（ADR 0006）。
+   - **需要用户确认的工具用 MAF 自带的审批流**：工具包成 `ApprovalRequiredAIFunction`，模型发出调用时本次运行结束、消息进入「等待确认」；用户决定后带着 `ToolApprovalResponseContent` 从已保存的历史重新运行。不要自建「进程内阻塞等待」——那会在等用户期间一直占着作用域与数据库事务。因为每次运行都从数据库重建历史、没有跨请求的会话对象，必须设 `DisableApprovalResponseBinding = true`，否则框架因为没有登记过请求而把用户的决定当成无效。事件里只存 `FunctionCallContent`，不存审批请求与答复。
+   - 一个工具连不上不能让整条回复失败：跳过它并在给模型的说明里注明（`ConversationToolFactory`）。
+   - 向量索引只是召回用的派生数据：`MemoryVectorIndex` 的写入在向量服务不可用时只记警告，`MemoryContextProvider` 的召回失败也只记警告，回复照常进行。
+diff --git a/Backend/src/Cike.OS.Application.Contracts/Conversations/Dtos/ConversationMessageEventItemDto.cs b/Backend/src/Cike.OS.Application.Contracts/Conversations/Dtos/ConversationMessageEventItemDto.cs
+index f69629e..812e087 100644
+--- a/Backend/src/Cike.OS.Application.Contracts/Conversations/Dtos/ConversationMessageEventItemDto.cs
++++ b/Backend/src/Cike.OS.Application.Contracts/Conversations/Dtos/ConversationMessageEventItemDto.cs
+@@ -1,16 +1,11 @@
+-using Microsoft.Extensions.AI;
+-
+ namespace Cike.OS.Application.Contracts.Conversations.Dtos;
+ 
+ /// <summary>消息事件：处理过程中产生的一条完整消息。</summary>
+ public class ConversationMessageEventItemDto
+ {
+-    public int Sequence { get; set; }
++    public long Id { get; set; }
+ 
+     public string Role { get; set; } = string.Empty;
+ 
+     public IList<AIContent> Contents { get; set; } = [];
+-
+-    /// <summary>产生这条事件的耗时（毫秒）：模型回复是那次模型调用的耗时，工具结果是那次工具调用的耗时；用户输入没有。</summary>
+-    public int? Duration { get; set; }
+-}
+\ No newline at end of file
++}
+diff --git a/Backend/src/Cike.OS.Application/ConversationMessages/ConversationMessageQueryHandler.cs b/Backend/src/Cike.OS.Application/ConversationMessages/ConversationMessageQueryHandler.cs
+index 9b22013..b975afe 100644
+--- a/Backend/src/Cike.OS.Application/ConversationMessages/ConversationMessageQueryHandler.cs
++++ b/Backend/src/Cike.OS.Application/ConversationMessages/ConversationMessageQueryHandler.cs
+@@ -25,14 +25,13 @@ public class ConversationMessageQueryHandler(
+             }
+ 
+             var list = await events.ToListAsync(
+-                events.GetQueryable().Where(x => x.ConversationMessageId == message.Id).OrderBy(x => x.Sequence), ct);
++                events.GetQueryable().Where(x => x.ConversationMessageId == message.Id).OrderBy(x => x.CreatedAt).ThenBy(x => x.Id), ct);
+             // 事件里的内容是多态的 AIContent，直接引用实体上的列表：按声明类型逐个复制会丢掉文字、文件这些具体类型
+             query.Result = list.Select(x => new ConversationMessageEventItemDto
+             {
+-                Sequence = x.Sequence,
++                Id = x.Id,
+                 Role = x.Role.Value,
+                 Contents = x.Contents,
+-                Duration = x.Duration,
+             }).ToList();
+             query.Status = message.Status;
+         }
+diff --git a/Backend/src/Cike.OS.Application/Conversations/ConversationCommandHandler.cs b/Backend/src/Cike.OS.Application/Conversations/ConversationCommandHandler.cs
+index 2f347a1..5e13a4b 100644
+--- a/Backend/src/Cike.OS.Application/Conversations/ConversationCommandHandler.cs
++++ b/Backend/src/Cike.OS.Application/Conversations/ConversationCommandHandler.cs
+@@ -1,6 +1,6 @@
+ using Cike.OS.Application.Conversations.Commands;
+ using Cike.OS.Application.Conversations.Runtime;
+-using Cike.OS.Application.FileStorages;
++using Cike.OS.Runtime;
+ using Cike.Security.Extensions;
+ using Cike.Uow;
+ 
+@@ -33,28 +33,37 @@ public class ConversationCommandHandler(
+ 
+         var sendMessageCommand = new SendMessageCommand(conversation.Id, dto);
+         await eventBus.PublishAsync(sendMessageCommand);
++        command.Result = sendMessageCommand.Result;
+     }
+ 
+     [LocalEventHandler]
+     public async Task SendAsync(SendMessageCommand command, CancellationToken cancellationToken = default)
+     {
+         var conversation = await FindOwnedAsync(command.ConversationId, cancellationToken);
++
++        // 上一条回复还没结束（进行中或等待确认）时不能再发新消息：否则两条消息的事件会交错，重放顺序不可确定
++        if (await messages.GetCountAsync(x => x.ConversationId == conversation.Id
++                && (x.Status == ConversationMessageStatus.InProgress || x.Status == ConversationMessageStatus.WaitingApproval), cancellationToken) > 0)
++        {
++            throw new UserFriendlyException("上一条回复还没结束，请等它完成后再发送。");
++        }
++
+         var dto = command.Dto;
+-        await ValidateAsync(dto, cancellationToken);
++        var referencedFiles = await ValidateAsync(dto, cancellationToken);
+ 
+         var message = ConversationMessage.Create(conversation.Id, dto.ModelProviderId, dto.ModelName);
+         await messages.InsertAsync(message, cancellationToken: cancellationToken);
+ 
+-        // 更新文件
+-        var conversationFileIds = dto.Contents
+-            .Where(e => e is HostedFileContent hostedFileContent && long.TryParse(hostedFileContent.FileId, out var fileId))
+-            .Select(e => long.Parse((e as HostedFileContent)!.FileId));
+-        var conversationFiles = await fileRepository.GetListAsync(e => conversationFileIds.Contains(e.Id), cancellationToken: cancellationToken);
+-        conversationFiles.ForEach(e => e.UpdateConversationMessageId(message.Id));
+-        await fileRepository.UpdateManyAsync(conversationFiles);
+-
++        // 关联引用到的会话文件：补上所属会话与消息（新会话时文件先于会话上传，会话 Id 到这里才能补）
++        foreach (var file in referencedFiles)
++        {
++            file.UpdateConversationId(conversation.Id);
++            file.UpdateConversationMessageId(message.Id);
++        }
++        await fileRepository.UpdateManyAsync(referencedFiles, cancellationToken: cancellationToken);
+ 
+-        //await events.InsertAsync(ConversationMessageEvent.Create(message.Id, 1, ChatRole.User, contents), cancellationToken: ct);
++        // 用户这一轮的输入原样存成第一个事件：文件保留引用（HostedFileContent），交给模型时才解析
++        await events.InsertAsync(ConversationMessageEvent.Create(message.Id, ChatRole.User, dto.Contents), cancellationToken: cancellationToken);
+ 
+         await eventBus.PublishAsync(new ProcessMessageEvent(message.TenantId, message.Id), cancellationToken);
+         command.Result = new SendMessageResultDto { ConversationId = conversation.Id, MessageId = message.Id };
+@@ -88,6 +97,12 @@ public class ConversationCommandHandler(
+     [LocalEventHandler]
+     public async Task UploadFileAsync(UploadConversationFileCommand command, CancellationToken cancellationToken = default)
+     {
++        // 带了会话 Id 就先确认这个会话属于当前用户，再挂上去
++        if (command.ConversationId.HasValue)
++        {
++            await FindOwnedAsync(command.ConversationId.Value, cancellationToken);
++        }
++
+         var files = new List<ConversationFile>();
+         foreach (var item in command.Files)
+         {
+@@ -105,14 +120,31 @@ public class ConversationCommandHandler(
+         command.Result = files.Adapt<List<ConversationFileDto>>();
+     }
+ 
+-    private async Task ValidateAsync(SendMessageDto dto, CancellationToken ct)
++    private async Task<List<ConversationFile>> ValidateAsync(SendMessageDto dto, CancellationToken ct)
+     {
+-        var model = (await modelProviderCacheServices.GetAsync(dto.ModelProviderId))?.Models.FirstOrDefault(e => e.Name == dto.ModelName);
++        var model = (await modelProviderCacheServices.GetAsync(dto.ModelProviderId))?.Models.FirstOrDefault(e => e.Name == dto.ModelName)
++            ?? throw new UserFriendlyException("所选的模型不存在，请重新选择。");
++
++        // 引用到的会话文件：FileId 必须都能在本租户下查到（查不到就是不存在或不属于当前用户）
++        var fileIds = dto.Contents.OfType<HostedFileContent>()
++            .Where(x => long.TryParse(x.FileId, out _))
++            .Select(x => long.Parse(x.FileId!))
++            .Distinct()
++            .ToList();
++        var files = fileIds.Count == 0
++            ? []
++            : await fileRepository.GetListAsync(x => fileIds.Contains(x.Id), cancellationToken: ct);
++        if (files.Count != fileIds.Count)
++        {
++            throw new UserFriendlyException("引用的文件不存在，请重新上传。");
++        }
+ 
+-        if (model is null)
++        if (!model.SupportsImages && files.Any(x => x.MimeType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)))
+         {
+-            throw new UserFriendlyException("所选的模型不存在，请重新选择。");
++            throw new UserFriendlyException("所选的模型不支持图片，请更换模型或移除图片。");
+         }
++
++        return files;
+     }
+ 
+     private async Task<Conversation> FindOwnedAsync(long id, CancellationToken ct)
+@@ -132,6 +164,6 @@ public class ConversationCommandHandler(
+             return singleLine.Length > 50 ? singleLine[..50] : singleLine;
+         }
+ 
+-        return dto.Contents.OfType<DataContent>().Select(x => x.Name).FirstOrDefault(x => !string.IsNullOrWhiteSpace(x)) ?? "新对话";
++        return dto.Contents.OfType<HostedFileContent>().Select(x => x.Name).FirstOrDefault(x => !string.IsNullOrWhiteSpace(x)) ?? "新对话";
+     }
+ }
+diff --git a/Backend/src/Cike.OS.Application/Conversations/ConversationQueryHandler.cs b/Backend/src/Cike.OS.Application/Conversations/ConversationQueryHandler.cs
+index 8e6a709..ab9ff0f 100644
+--- a/Backend/src/Cike.OS.Application/Conversations/ConversationQueryHandler.cs
++++ b/Backend/src/Cike.OS.Application/Conversations/ConversationQueryHandler.cs
+@@ -66,14 +66,14 @@ public class ConversationQueryHandler(
+                 events.GetQueryable()
+                     .Where(x => messageList.Select(m => m.Id).ToList().Contains(x.ConversationMessageId))
+                     .OrderBy(x => x.ConversationMessageId)
+-                    .ThenBy(x => x.Sequence), ct);
++                    .ThenBy(x => x.CreatedAt)
++                    .ThenBy(x => x.Id), ct);
+             // 事件里的内容是多态的 AIContent，直接引用实体上的列表：按声明类型逐个复制会丢掉文字、文件这些具体类型
+             var eventItems = eventList.Select(x => new ConversationMessageEventItemDto
+             {
+-                Sequence = x.Sequence,
++                Id = x.Id,
+                 Role = x.Role.Value,
+                 Contents = x.Contents,
+-                Duration = x.Duration,
+             }).ToList();
+ 
+             // 事件按所属消息分组
+diff --git a/Backend/src/Cike.OS.Application/Conversations/ConversationRuntimeEventHandler.cs b/Backend/src/Cike.OS.Application/Conversations/ConversationRuntimeEventHandler.cs
+index 5f7b51b..9d0488f 100644
+--- a/Backend/src/Cike.OS.Application/Conversations/ConversationRuntimeEventHandler.cs
++++ b/Backend/src/Cike.OS.Application/Conversations/ConversationRuntimeEventHandler.cs
+@@ -11,7 +11,7 @@ public class ConversationRuntimeEventHandler(
+     IRepository<ConversationMessage, long> messages,
+     IReadOnlyRepository<Conversation, long> conversations,
+     IConversationProcessor processor,
+-    IConversationFileStorage fileStorage,
++    IFileStorage fileStorage,
+     ILocalEventBus eventBus,
+     ICurrentTenant currentTenant)
+ {
+@@ -49,7 +49,7 @@ public class ConversationRuntimeEventHandler(
+ 
+     [LocalEventHandler]
+     public Task DeleteFilesAsync(ConversationDeletedEvent evt, CancellationToken ct = default) =>
+-        fileStorage.DeleteConversationAsync(evt.StoragePaths, ct);
++        fileStorage.DeleteAsync(evt.StoragePaths, ct);
+ 
+     /// <summary>会话属于创建它的用户；记忆条目按字符串用户 Id 归属。</summary>
+     private async Task<string> OwnerOfAsync(long conversationId, CancellationToken ct) =>
+diff --git a/Backend/src/Cike.OS.Application/Conversations/Validators/SendMessageDtoValidator.cs b/Backend/src/Cike.OS.Application/Conversations/Validators/SendMessageDtoValidator.cs
+index 526bf4d..1fd55c4 100644
+--- a/Backend/src/Cike.OS.Application/Conversations/Validators/SendMessageDtoValidator.cs
++++ b/Backend/src/Cike.OS.Application/Conversations/Validators/SendMessageDtoValidator.cs
+@@ -9,7 +9,7 @@ public class SendMessageDtoValidator : AbstractValidator<SendMessageDto>
+     {
+         RuleFor(x => x.Contents)
+             .NotEmpty().WithMessage("消息内容不能为空。")
+-            .Must(x => x.Any(c => (c is TextContent text && !string.IsNullOrWhiteSpace(text.Text)) || c is DataContent))
++            .Must(x => x.Any(c => (c is TextContent text && !string.IsNullOrWhiteSpace(text.Text)) || c is HostedFileContent))
+             .WithMessage("消息至少要包含一段文字或一个文件。");
+ 
+         RuleFor(x => x.ModelProviderId).GreaterThan(0).WithMessage("请选择模型提供方。");
+diff --git a/Backend/src/Cike.OS.Application/FileStorages/IFileStorage.cs b/Backend/src/Cike.OS.Application/FileStorages/IFileStorage.cs
+deleted file mode 100644
+index 4faa00f..0000000
+--- a/Backend/src/Cike.OS.Application/FileStorages/IFileStorage.cs
++++ /dev/null
+@@ -1,14 +0,0 @@
+-namespace Cike.OS.Application.FileStorages;
+-
+-public interface IFileStorage
+-{
+-    public Task<string> SaveAsync(Stream fileStream, CancellationToken cancellationToken = default);
+-
+-    public Task<string> GetAccessUrlAsync(string relativePath, CancellationToken cancellationToken = default);
+-
+-    /// <summary>读取文件的文本内容。</summary>
+-    public Task<string> GetTextAsync(string relativePath, CancellationToken cancellationToken = default);
+-
+-    /// <summary>读取文件的字节内容。</summary>
+-    public Task<byte[]> GetBytesAsync(string relativePath, CancellationToken cancellationToken = default);
+-}
+diff --git a/Backend/src/Cike.OS.Application/FileStorages/Internals/LocalFileStorage.cs b/Backend/src/Cike.OS.Application/FileStorages/Internals/LocalFileStorage.cs
+index 61f22d1..92fea9d 100644
+--- a/Backend/src/Cike.OS.Application/FileStorages/Internals/LocalFileStorage.cs
++++ b/Backend/src/Cike.OS.Application/FileStorages/Internals/LocalFileStorage.cs
+@@ -1,3 +1,4 @@
++using Cike.OS.Runtime;
+ using Microsoft.Extensions.Options;
+ 
+ namespace Cike.OS.Application.FileStorages.Internals;
+@@ -29,6 +30,20 @@ internal sealed class LocalFileStorage(IOptions<FileStorageOptions> options) : I
+     public async Task<byte[]> GetBytesAsync(string relativePath, CancellationToken cancellationToken = default) =>
+         await File.ReadAllBytesAsync(ResolveFullPath(relativePath), cancellationToken);
+ 
++    public Task DeleteAsync(IReadOnlyCollection<string> relativePaths, CancellationToken cancellationToken = default)
++    {
++        foreach (var relativePath in relativePaths)
++        {
++            var fullPath = Path.Combine(options.Value.StorageDirectory, relativePath);
++            if (File.Exists(fullPath))
++            {
++                File.Delete(fullPath);
++            }
++        }
++
++        return Task.CompletedTask;
++    }
++
+     /// <summary>相对路径对应的本地完整路径，并确认它落在存储根目录里；越界或不存在一律报错。</summary>
+     private string ResolveFullPath(string relativePath)
+     {
+diff --git a/Backend/src/Cike.OS.Application/Memories/MemoryExtractionEventHandler.cs b/Backend/src/Cike.OS.Application/Memories/MemoryExtractionEventHandler.cs
+index 2ae479e..9ee0271 100644
+--- a/Backend/src/Cike.OS.Application/Memories/MemoryExtractionEventHandler.cs
++++ b/Backend/src/Cike.OS.Application/Memories/MemoryExtractionEventHandler.cs
+@@ -34,7 +34,7 @@ public class MemoryExtractionEventHandler(
+         }
+ 
+         var messageEvents = await events.ToListAsync(
+-            events.GetQueryable().Where(x => x.ConversationMessageId == evt.MessageId).OrderBy(x => x.Sequence), ct);
++            events.GetQueryable().Where(x => x.ConversationMessageId == evt.MessageId).OrderBy(x => x.CreatedAt).ThenBy(x => x.Id), ct);
+         var transcript = string.Join(Environment.NewLine, messageEvents.Select(x =>
+             $"{(x.Role == ChatRole.User ? "用户" : "助手")}：{string.Join(" ", x.Contents.OfType<TextContent>().Select(c => c.Text))}"));
+ 
+diff --git a/Backend/src/Cike.OS.Domain/Entities/ConversationFile.cs b/Backend/src/Cike.OS.Domain/Entities/ConversationFile.cs
+index 4e3ce17..728f279 100644
+--- a/Backend/src/Cike.OS.Domain/Entities/ConversationFile.cs
++++ b/Backend/src/Cike.OS.Domain/Entities/ConversationFile.cs
+@@ -4,7 +4,7 @@ namespace Cike.OS.Domain.Entities;
+ /// 会话文件：用户随一条消息发来的原始文件，不限格式。文件在消息发送时才保存，
+ /// 所以它一定属于某个会话，并记录属于哪条助手消息（即处理这次发送的那条消息）。
+ /// </summary>
+-public class ConversationFile : FullAuditedEntity<long>, IMultiTenant
++public class ConversationFile : FullAuditedAggregateRoot<long>, IMultiTenant
+ {
+     public long TenantId { get; set; }
+ 
+diff --git a/Backend/src/Cike.OS.EntityFrameworkCore/EntityConfigurations/ConversationEntityConfigurations.cs b/Backend/src/Cike.OS.EntityFrameworkCore/EntityConfigurations/ConversationEntityConfigurations.cs
+index b0208f9..31489c8 100644
+--- a/Backend/src/Cike.OS.EntityFrameworkCore/EntityConfigurations/ConversationEntityConfigurations.cs
++++ b/Backend/src/Cike.OS.EntityFrameworkCore/EntityConfigurations/ConversationEntityConfigurations.cs
+@@ -75,7 +75,7 @@ public class ConversationMessageEventConfiguration : IEntityTypeConfiguration<Co
+             .HasColumnType("json")
+             .IsRequired();
+ 
+-        builder.HasIndex(x => new { x.ConversationMessageId, x.Sequence });
++        builder.HasIndex(x => new { x.ConversationMessageId, x.CreatedAt });
+     }
+ }
+ 
+diff --git a/Backend/src/Cike.OS.EntityFrameworkCore/Migrations/CikeOSDbContextModelSnapshot.cs b/Backend/src/Cike.OS.EntityFrameworkCore/Migrations/CikeOSDbContextModelSnapshot.cs
+index a849fa3..cf17bec 100644
+--- a/Backend/src/Cike.OS.EntityFrameworkCore/Migrations/CikeOSDbContextModelSnapshot.cs
++++ b/Backend/src/Cike.OS.EntityFrameworkCore/Migrations/CikeOSDbContextModelSnapshot.cs
+@@ -332,9 +332,6 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
+                         .HasColumnName("CreatedBy")
+                         .HasComment("CreatedBy");
+ 
+-                    b.Property<int?>("Duration")
+-                        .HasColumnType("int");
+-
+                     b.Property<bool>("IsDeleted")
+                         .HasColumnType("tinyint(1)")
+                         .HasColumnName("IsDeleted");
+@@ -344,9 +341,6 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
+                         .HasMaxLength(32)
+                         .HasColumnType("varchar(32)");
+ 
+-                    b.Property<int>("Sequence")
+-                        .HasColumnType("int");
+-
+                     b.Property<long>("TenantId")
+                         .HasColumnType("bigint")
+                         .HasColumnName("TenantId");
+@@ -369,7 +363,7 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
+ 
+                     b.HasIndex("UpdatedBy");
+ 
+-                    b.HasIndex("ConversationMessageId", "Sequence");
++                    b.HasIndex("ConversationMessageId", "CreatedAt");
+ 
+                     b.ToTable("ConversationMessageEvents", (string)null);
+                 });
+diff --git a/Backend/src/Cike.OS.Runtime/ConversationChatHistoryProvider.cs b/Backend/src/Cike.OS.Runtime/ConversationChatHistoryProvider.cs
+index 0650a0a..a0d53b5 100644
+--- a/Backend/src/Cike.OS.Runtime/ConversationChatHistoryProvider.cs
++++ b/Backend/src/Cike.OS.Runtime/ConversationChatHistoryProvider.cs
+@@ -42,7 +42,8 @@ internal sealed class ConversationChatHistoryProvider(
+             history.AddRange(stored
+                 .Where(x => x.ConversationMessageId > after || x.ConversationMessageId == state.MessageId)
+                 .OrderBy(x => x.ConversationMessageId)
+-                .ThenBy(x => x.Sequence)
++                .ThenBy(x => x.CreatedAt)
++                .ThenBy(x => x.Id)
+                 .Select(x => new ChatMessage(x.Role, x.Contents)));
+         }
+ 
+@@ -60,25 +61,13 @@ internal sealed class ConversationChatHistoryProvider(
+                 continue;
+             }
+ 
+-            var created = ConversationMessageEvent.Create(state.MessageId, state.NextSequence, message.Role, contents, DurationOf(message.Role, contents));
++            var created = ConversationMessageEvent.Create(state.MessageId, message.Role, contents);
+             await events.InsertAsync(created, cancellationToken: cancellationToken);
+             state.Stored.Add(created);
+             await onStored(created);
+         }
+     }
+ 
+-    /// <summary>模型回复记这次模型调用的耗时，工具结果记那次工具调用的耗时；用户输入没有耗时。</summary>
+-    private int? DurationOf(ChatRole role, List<AIContent> contents)
+-    {
+-        if (role == ChatRole.Assistant)
+-        {
+-            return state.LastModelCallDuration;
+-        }
+-
+-        var durations = contents.OfType<FunctionResultContent>().Select(x => state.TakeToolCallDuration(x.CallId)).Where(x => x.HasValue).ToList();
+-        return durations.Count == 0 ? null : durations.Sum();
+-    }
+-
+     /// <summary>事件里记模型发出的工具调用本身；框架把它包装成的审批请求、用户给出的答复都不进事件。</summary>
+     private static AIContent? ToStoredContent(AIContent content) => content switch
+     {
+diff --git a/Backend/src/Cike.OS.Runtime/ConversationFileContentBuilder.cs b/Backend/src/Cike.OS.Runtime/ConversationFileContentBuilder.cs
+index 1ffe390..e54e323 100644
+--- a/Backend/src/Cike.OS.Runtime/ConversationFileContentBuilder.cs
++++ b/Backend/src/Cike.OS.Runtime/ConversationFileContentBuilder.cs
+@@ -1,6 +1,3 @@
+-using Cike.Core.DependencyInjection;
+-using Microsoft.Extensions.AI;
+-using Microsoft.Extensions.Options;
+ using UglyToad.PdfPig;
+ using DocumentFormat.OpenXml.Packaging;
+ 
+@@ -8,66 +5,71 @@ namespace Cike.OS.Runtime;
+ 
+ /// <summary>
+ /// 把一个会话文件变成交给模型的内容，按类型分三种处理：
+-/// 图片按配置以内容或地址交给模型；文本类文件、PDF、Word 提取文字；其他格式只告诉模型文件名。
+-/// 标记接口自动注册。
++/// 文本类文件、PDF、Word 提取文字包成 &lt;file&gt; 标记；图片、音频以文件本身（或按配置以地址）交给模型；
++/// 其他格式只告诉模型文件名。文件按 Id 从库里查出，存储路径可信。标记接口自动注册（Scoped：要按 Id 查库）。
+ /// </summary>
+-public sealed class ConversationFileContentBuilder(IConversationFileStorage fileStorage, IOptions<RuntimeOptions> options) : ISingletonDependency
++public sealed class ConversationFileContentBuilder(
++    IReadOnlyRepository<ConversationFile, long> files,
++    IFileStorage fileStorage,
++    IOptions<RuntimeOptions> options) : IScopedDependency
+ {
+     private static readonly HashSet<string> TextExtensions = new(StringComparer.OrdinalIgnoreCase)
+     {
+         ".txt", ".md", ".csv", ".json", ".xml", ".log", ".yml", ".yaml", ".html", ".htm", ".sql", ".cs", ".ts", ".js", ".py", ".java", ".go", ".rs", ".sh", ".ps1", ".toml", ".ini", ".cfg", ".env",
+     };
+ 
+-    public async Task<List<AIContent>> BuildAsync(UriContent file, CancellationToken ct = default)
++    public async Task<List<AIContent>> BuildAsync(long fileId, CancellationToken ct = default)
+     {
+-        var fileName = file.AdditionalProperties?.TryGetValue("filename", out var stored) == true && stored is string storedName ? storedName : string.Empty;
+-        var mediaType = file.MediaType ?? string.Empty;
+-
+-        // 地址来自请求或已保存的消息，可能被改成指向别处：只认本服务生成的形状，并确认磁盘路径在存储根目录里
+-        if (!fileStorage.TryParseStoragePath(file.Uri.OriginalString, out var storagePath)
+-            || !fileStorage.TryGetLocalPath(storagePath, out var fullPath))
++        // 租户过滤已随当前处理过程的租户上下文生效：查不到就说明它不存在或不属于这个租户
++        var file = await files.FindAsync(fileId, ct);
++        if (file is null)
+         {
+-            return [new TextContent($"文件「{fileName}」的地址无效，你无法读取它的内容。请直接告诉用户你读不了这个文件。")];
++            return [new TextContent("消息里引用的文件不存在或你无权访问它。请直接告诉用户你读不了这个文件。")];
+         }
+ 
+-        var name = fileName.Length > 0 ? fileName : Path.GetFileName(storagePath);
++        var name = file.Name;
++        var mediaType = file.MimeType;
+ 
+         if (mediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+         {
+             if (options.Value.ImageDelivery == ImageDelivery.UriContent)
+             {
+                 // 把图片地址交给模型时，地址必须是模型服务商能访问的完整地址
+-                return [file.Uri.IsAbsoluteUri ? file : new UriContent(fileStorage.GetAccessUri(storagePath), mediaType) { AdditionalProperties = file.AdditionalProperties }];
++                return [new UriContent(new Uri(await fileStorage.GetAccessUrlAsync(file.StoragePath, ct), UriKind.RelativeOrAbsolute), mediaType)];
+             }
+ 
+-            var image = new DataContent(await File.ReadAllBytesAsync(fullPath, ct), mediaType) { Name = name };
+-            return [image];
++            return [new DataContent(await fileStorage.GetBytesAsync(file.StoragePath, ct), mediaType) { Name = name }];
++        }
++
++        if (mediaType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase))
++        {
++            return [new DataContent(await fileStorage.GetBytesAsync(file.StoragePath, ct), mediaType) { Name = name }];
+         }
+ 
+         if (mediaType.StartsWith("text/", StringComparison.OrdinalIgnoreCase) || TextExtensions.Contains(Path.GetExtension(name)))
+         {
+-            var text = await File.ReadAllTextAsync(fullPath, ct);
+-            return [new TextContent(WithHeader(name, text))];
++            var text = await fileStorage.GetTextAsync(file.StoragePath, ct);
++            return [new TextContent(WithFileTag(name, text))];
+         }
+ 
+         switch (Path.GetExtension(name).ToLowerInvariant())
+         {
+             case ".pdf":
+-                return [new TextContent(WithHeader(name, ExtractPdf(await File.ReadAllBytesAsync(fullPath, ct))))];
++                return [new TextContent(WithFileTag(name, ExtractPdf(await fileStorage.GetBytesAsync(file.StoragePath, ct))))];
+             case ".docx":
+-                return [new TextContent(WithHeader(name, ExtractDocx(fullPath)))];
++                return [new TextContent(WithFileTag(name, ExtractDocx(await fileStorage.GetBytesAsync(file.StoragePath, ct))))];
+             default:
+                 return [new TextContent($"用户上传了文件「{name}」（类型 {mediaType}），你无法读取它的内容。如果需要其中的信息，请直接告诉用户你读不了这个文件。")];
+         }
+     }
+ 
+-    private string WithHeader(string name, string text)
++    private string WithFileTag(string name, string text)
+     {
+         var limit = options.Value.ExtractedTextMaxLength;
+         var truncated = text.Length > limit;
+         var body = truncated ? text[..limit] : text;
+         var note = truncated ? Environment.NewLine + "（文件内容过长，这里只给出了前面一部分。）" : string.Empty;
+-        return $"以下是文件「{name}」的内容：{Environment.NewLine}{body}{note}";
++        return $"<file name=\"{name}\">{Environment.NewLine}{body}{note}{Environment.NewLine}</file>";
+     }
+ 
+     private static string ExtractPdf(byte[] bytes)
+@@ -76,9 +78,10 @@ public sealed class ConversationFileContentBuilder(IConversationFileStorage file
+         return string.Join(Environment.NewLine, document.GetPages().Select(x => x.Text));
+     }
+ 
+-    private static string ExtractDocx(string path)
++    private static string ExtractDocx(byte[] bytes)
+     {
+-        using var document = WordprocessingDocument.Open(path, false);
++        using var stream = new MemoryStream(bytes);
++        using var document = WordprocessingDocument.Open(stream, false);
+         return string.Concat(document.MainDocumentPart!.Document.Body!.Descendants<DocumentFormat.OpenXml.Wordprocessing.Text>().Select(x => x.Text));
+     }
+ }
+diff --git a/Backend/src/Cike.OS.Runtime/ConversationProcessor.cs b/Backend/src/Cike.OS.Runtime/ConversationProcessor.cs
+index 7a4ce2e..f9466c0 100644
+--- a/Backend/src/Cike.OS.Runtime/ConversationProcessor.cs
++++ b/Backend/src/Cike.OS.Runtime/ConversationProcessor.cs
+@@ -170,12 +170,12 @@ public sealed class ConversationProcessor(
+         var provider = await modelProviders.GetAsync(message.ModelProviderId, ct);
+         _state = NewState(message);
+         using var chatClient = new FileContentChatClient(
+-            new TimingChatClient(chatClientFactory.Create(provider.Protocol, provider.BaseUrl, provider.ApiKey, message.ModelName), _state), fileContentBuilder);
++            chatClientFactory.Create(provider.Protocol, provider.BaseUrl, provider.ApiKey, message.ModelName), fileContentBuilder);
+ 
+         // 工具与记忆都按会话的创建人隔离
+         var userId = conversation.CreatedBy.ToString();
+         var tools = await toolLoader.LoadAsync(userId, ct);
+-        await using var toolSet = await toolFactory.CreateAsync(tools, _state.RecordToolCall, ct);
++        await using var toolSet = await toolFactory.CreateAsync(tools, ct);
+ 
+         var history = new ConversationChatHistoryProvider(events, messages, conversation, _state, StoredAsync);
+ 
+@@ -259,7 +259,8 @@ public sealed class ConversationProcessor(
+         var call = events.GetQueryable()
+             .Where(x => x.ConversationMessageId == message.Id)
+             .ToList()
+-            .OrderBy(x => x.Sequence)
++            .OrderBy(x => x.CreatedAt)
++            .ThenBy(x => x.Id)
+             .SelectMany(x => x.Contents.OfType<FunctionCallContent>())
+             .FirstOrDefault(x => x.CallId == decision.CallId)
+             ?? throw new UserFriendlyException("这次工具调用不存在或已经处理过了。");
+@@ -280,7 +281,8 @@ public sealed class ConversationProcessor(
+     {
+         var first = events.GetQueryable()
+             .Where(x => x.ConversationMessageId == message.Id)
+-            .OrderBy(x => x.Sequence)
++            .OrderBy(x => x.CreatedAt)
++            .ThenBy(x => x.Id)
+             .First();
+         return new ChatMessage(first.Role, first.Contents);
+     }
+@@ -288,7 +290,7 @@ public sealed class ConversationProcessor(
+     private Task StoredAsync(ConversationMessageEvent created)
+     {
+         notifier.Publish(new ConversationNotification(created.ConversationMessageId, 0, ConversationNotificationType.Event,
+-            System.Text.Json.JsonSerializer.Serialize(new ConversationEventDto(created.Sequence, created.Role.Value, created.Contents, created.Duration), JsonHelper.WebOptions)));
++            System.Text.Json.JsonSerializer.Serialize(new ConversationEventDto(created.Id, created.Role.Value, created.Contents), JsonHelper.WebOptions)));
+         return Task.CompletedTask;
+     }
+ 
+@@ -313,4 +315,4 @@ public sealed class ConversationProcessor(
+ }
+ 
+ /// <summary>推给前端的一条已保存事件。</summary>
+-public sealed record ConversationEventDto(int Sequence, string Role, IList<AIContent> Contents, int? Duration);
++public sealed record ConversationEventDto(long Id, string Role, IList<AIContent> Contents);
+diff --git a/Backend/src/Cike.OS.Runtime/ConversationRunState.cs b/Backend/src/Cike.OS.Runtime/ConversationRunState.cs
+index 567a310..0ce07da 100644
+--- a/Backend/src/Cike.OS.Runtime/ConversationRunState.cs
++++ b/Backend/src/Cike.OS.Runtime/ConversationRunState.cs
+@@ -1,40 +1,14 @@
+-using System.Collections.Concurrent;
+ using Cike.OS.Domain.Entities;
+ 
+ namespace Cike.OS.Runtime;
+ 
+ /// <summary>
+-/// 一次处理过程在内存里的状态：这条消息已经保存的事件、下一个要用的序号，以及计时的结果。
+-/// 事件本身的真相在数据库，这里只是让同一次处理过程里追加的事件序号连续、不重复保存输入。
++/// 一次处理过程在内存里的状态：这条消息已经保存的事件。
++/// 事件本身的真相在数据库，这里只是让同一次处理过程里不重复保存用户输入。
+ /// </summary>
+ internal sealed class ConversationRunState(long messageId, IReadOnlyList<ConversationMessageEvent> existing)
+ {
+     public long MessageId { get; } = messageId;
+ 
+     public List<ConversationMessageEvent> Stored { get; } = [.. existing];
+-
+-    public int NextSequence => Stored.Count == 0 ? 1 : Stored.Max(x => x.Sequence) + 1;
+-
+-    private readonly ConcurrentDictionary<string, ConcurrentQueue<int>> _toolDurations = new(StringComparer.Ordinal);
+-
+-    /// <summary>最近一次模型调用的耗时（毫秒），随这次调用的回复事件保存。</summary>
+-    public int? LastModelCallDuration { get; private set; }
+-
+-    public void RecordModelCall(TimeSpan elapsed) => LastModelCallDuration = Milliseconds(elapsed);
+-
+-    /// <summary>记录一次工具调用的耗时（毫秒）。同一个工具可能被连续调用多次，按调用先后排队。</summary>
+-    public void RecordToolCall(string name, TimeSpan elapsed) =>
+-        _toolDurations.GetOrAdd(name, _ => new ConcurrentQueue<int>()).Enqueue(Milliseconds(elapsed));
+-
+-    /// <summary>某次工具调用的耗时：按调用 Id 找到工具名，取出这个工具最早一次还没对上结果的耗时。</summary>
+-    public int? TakeToolCallDuration(string callId)
+-    {
+-        var name = Stored.SelectMany(x => x.Contents.OfType<Microsoft.Extensions.AI.FunctionCallContent>())
+-            .FirstOrDefault(x => x.CallId == callId)?.Name;
+-        return name is not null && _toolDurations.TryGetValue(name, out var queue) && queue.TryDequeue(out var duration)
+-            ? duration
+-            : null;
+-    }
+-
+-    private static int Milliseconds(TimeSpan elapsed) => (int)Math.Ceiling(elapsed.TotalMilliseconds);
+ }
+diff --git a/Backend/src/Cike.OS.Runtime/ConversationToolFactory.cs b/Backend/src/Cike.OS.Runtime/ConversationToolFactory.cs
+index 464b5b0..4536500 100644
+--- a/Backend/src/Cike.OS.Runtime/ConversationToolFactory.cs
++++ b/Backend/src/Cike.OS.Runtime/ConversationToolFactory.cs
+@@ -32,8 +32,8 @@ public sealed class ConversationToolSet(IReadOnlyList<AIFunction> functions, str
+ /// </summary>
+ public interface IConversationToolFactory
+ {
+-    /// <summary>创建这一轮的工具。标了「调用前需确认」的工具包成需要审批的函数：模型要调用它时本次运行结束，等用户决定后再继续。每次工具调用结束时把耗时交给 onCalled。</summary>
+-    Task<ConversationToolSet> CreateAsync(IReadOnlyList<EnabledTool> tools, Action<string, TimeSpan> onCalled, CancellationToken ct = default);
++    /// <summary>创建这一轮的工具。标了「调用前需确认」的工具包成需要审批的函数：模型要调用它时本次运行结束，等用户决定后再继续。</summary>
++    Task<ConversationToolSet> CreateAsync(IReadOnlyList<EnabledTool> tools, CancellationToken ct = default);
+ }
+ 
+ public sealed class ConversationToolFactory(IOptions<RuntimeOptions> options, ILogger<ConversationToolFactory> logger)
+@@ -41,7 +41,6 @@ public sealed class ConversationToolFactory(IOptions<RuntimeOptions> options, IL
+ {
+     public async Task<ConversationToolSet> CreateAsync(
+         IReadOnlyList<EnabledTool> tools,
+-        Action<string, TimeSpan> onCalled,
+         CancellationToken ct = default)
+     {
+         var functions = new List<AIFunction>();
+@@ -93,8 +92,7 @@ public sealed class ConversationToolFactory(IOptions<RuntimeOptions> options, IL
+                 "读取一个技能的 SKILL.md 正文。参数 skillName 是技能名称。"));
+         }
+ 
+-        // 每个函数都包一层计时，工具结果的耗时随事件保存
+-        return new ConversationToolSet(functions.Select(x => new TimedAIFunction(x, onCalled)).ToList(), string.Join(Environment.NewLine, skillNotes), clients);
++        return new ConversationToolSet(functions, string.Join(Environment.NewLine, skillNotes), clients);
+     }
+ 
+     private static string LoadSkill(Dictionary<string, string> skills, string skillName)
+diff --git a/Backend/src/Cike.OS.Runtime/FileContentChatClient.cs b/Backend/src/Cike.OS.Runtime/FileContentChatClient.cs
+index 6665080..a21ad8d 100644
+--- a/Backend/src/Cike.OS.Runtime/FileContentChatClient.cs
++++ b/Backend/src/Cike.OS.Runtime/FileContentChatClient.cs
+@@ -1,15 +1,13 @@
+-using Microsoft.Extensions.AI;
+-
+ namespace Cike.OS.Runtime;
+ 
+ /// <summary>
+-/// 交给模型之前把消息里的会话文件换成模型能理解的内容：
+-/// 历史里记的是文件的访问地址，模型不能直接用它；图片换成内容或保留地址，文档换成提取出的文字。
+-/// 一次处理过程中同一个文件只解析一次。
++/// 交给模型之前把消息里引用的会话文件换成模型能理解的内容：
++/// 历史里记的是文件引用（HostedFileContent），模型不能直接用它；按 FileId 查出文件，
++/// 图片换成内容或保留地址，文档换成提取出的文字。一次处理过程中同一个文件只解析一次。
+ /// </summary>
+ internal sealed class FileContentChatClient(IChatClient inner, ConversationFileContentBuilder builder) : DelegatingChatClient(inner)
+ {
+-    private readonly Dictionary<string, List<AIContent>> _cache = new(StringComparer.Ordinal);
++    private readonly Dictionary<long, List<AIContent>> _cache = new();
+ 
+     public override async Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
+     {
+@@ -35,13 +33,12 @@ internal sealed class FileContentChatClient(IChatClient inner, ConversationFileC
+ 
+             foreach (var content in message.Contents)
+             {
+-                if (content is UriContent file && file.Uri.OriginalString.Contains(LocalConversationFileStorage.RequestPath + "/", StringComparison.Ordinal))
++                if (content is HostedFileContent { FileId: not null } file && long.TryParse(file.FileId, out var fileId))
+                 {
+-                    var key = file.Uri.OriginalString;
+-                    if (!_cache.TryGetValue(key, out var expanded))
++                    if (!_cache.TryGetValue(fileId, out var expanded))
+                     {
+-                        expanded = await builder.BuildAsync(file, ct);
+-                        _cache[key] = expanded;
++                        expanded = await builder.BuildAsync(fileId, ct);
++                        _cache[fileId] = expanded;
+                     }
+ 
+                     contents.AddRange(expanded);
+diff --git a/Backend/src/Cike.OS.Runtime/IConversationFileStorage.cs b/Backend/src/Cike.OS.Runtime/IConversationFileStorage.cs
+deleted file mode 100644
+index ad8f2af..0000000
+--- a/Backend/src/Cike.OS.Runtime/IConversationFileStorage.cs
++++ /dev/null
+@@ -1,30 +0,0 @@
+-using Microsoft.Extensions.AI;
+-
+-namespace Cike.OS.Runtime;
+-
+-/// <summary>保存后的会话文件。</summary>
+-public sealed record StoredConversationFile(string Name, long Size, string MimeType, string StoragePath, Uri AccessUri);
+-
+-public interface IConversationFileStorage
+-{
+-    /// <summary>把请求里带来的一个文件写到磁盘：按租户分目录，磁盘文件名带一段随机串。</summary>
+-    Task<StoredConversationFile> SaveAsync(long tenantId, DataContent file, CancellationToken ct = default);
+-
+-    /// <summary>删除一个会话的全部文件。</summary>
+-    Task DeleteConversationAsync(IReadOnlyCollection<string> storagePaths, CancellationToken ct = default);
+-
+-    /// <summary>把相对存储路径换成可访问的地址：配置的根地址 + /files/ + 相对路径。</summary>
+-    Uri GetAccessUri(string storagePath);
+-
+-    /// <summary>
+-    /// 从一个访问地址里取回存储相对路径。调用方可能传来任意地址（例如重新生成时原样带回的文件地址），
+-    /// 只接受本服务生成的形状；其它一律返回 false，不能拿它去拼磁盘路径。
+-    /// </summary>
+-    bool TryParseStoragePath(string uri, out string storagePath);
+-
+-    /// <summary>
+-    /// 存储相对路径对应的本地完整路径，并确认它落在存储根目录里。读文件内容前必须经过它。
+-    /// 文件不在本地（例如对象存储）时返回 false。
+-    /// </summary>
+-    bool TryGetLocalPath(string storagePath, out string fullPath);
+-}
+diff --git a/Backend/src/Cike.OS.Runtime/LocalConversationFileStorage.cs b/Backend/src/Cike.OS.Runtime/LocalConversationFileStorage.cs
+deleted file mode 100644
+index 1dd7771..0000000
+--- a/Backend/src/Cike.OS.Runtime/LocalConversationFileStorage.cs
++++ /dev/null
+@@ -1,100 +0,0 @@
+-using Cike.Core.DependencyInjection;
+-using Microsoft.Extensions.AI;
+-using Microsoft.Extensions.Options;
+-
+-namespace Cike.OS.Runtime;
+-
+-/// <summary>
+-/// 会话文件存本地磁盘：{根目录}/{租户Id}/{随机串}_{原文件名}，该目录由宿主开放为 /files 静态访问。
+-/// 标记接口自动注册。换成对象存储时只需替换这个实现，消息里记的地址形态不变。
+-/// </summary>
+-public sealed class LocalConversationFileStorage(IOptions<RuntimeOptions> options) : IConversationFileStorage, ISingletonDependency
+-{
+-    public const string RequestPath = "/files";
+-
+-    public async Task<StoredConversationFile> SaveAsync(long tenantId, DataContent file, CancellationToken ct = default)
+-    {
+-        var name = file.Name is { Length: > 0 } ? Path.GetFileName(file.Name) : "file";
+-        var extension = Path.GetExtension(name);
+-        var fileName = $"{Guid.NewGuid():N}{extension}";
+-        var relative = $"{tenantId}/{fileName}";
+-        var fullPath = Path.Combine(options.Value.FileStorageRoot, relative);
+-
+-        Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+-        await File.WriteAllBytesAsync(fullPath, file.Data.ToArray(), ct);
+-
+-        return new StoredConversationFile(name, file.Data.Length, file.MediaType ?? "application/octet-stream", relative, GetAccessUri(relative));
+-    }
+-
+-    public Task DeleteConversationAsync(IReadOnlyCollection<string> storagePaths, CancellationToken ct = default)
+-    {
+-        foreach (var path in storagePaths)
+-        {
+-            var fullPath = Path.Combine(options.Value.FileStorageRoot, path);
+-            if (File.Exists(fullPath))
+-            {
+-                File.Delete(fullPath);
+-            }
+-        }
+-
+-        return Task.CompletedTask;
+-    }
+-
+-    public Uri GetAccessUri(string storagePath) =>
+-        new($"{options.Value.FilePublicBaseUrl.TrimEnd('/')}{RequestPath}/{storagePath}", UriKind.RelativeOrAbsolute);
+-
+-    /// <summary>
+-    /// 访问地址里的路径必须是「/files/租户Id/文件名」：租户 Id 全是数字，文件名里不能再有目录分隔符。
+-    /// 带域名或相对地址都接受，查询串忽略。
+-    /// </summary>
+-    public bool TryParseStoragePath(string uri, out string storagePath)
+-    {
+-        storagePath = string.Empty;
+-        if (string.IsNullOrWhiteSpace(uri))
+-        {
+-            return false;
+-        }
+-
+-        var path = Uri.TryCreate(uri, UriKind.Absolute, out var absolute) ? absolute.AbsolutePath : uri;
+-        var marker = RequestPath + "/";
+-        var index = path.IndexOf(marker, StringComparison.Ordinal);
+-        if (index < 0)
+-        {
+-            return false;
+-        }
+-
+-        var relative = path[(index + marker.Length)..];
+-        var query = relative.IndexOfAny(['?', '#']);
+-        if (query >= 0)
+-        {
+-            relative = relative[..query];
+-        }
+-
+-        var separator = relative.IndexOf('/');
+-        if (separator <= 0 || separator != relative.LastIndexOf('/'))
+-        {
+-            return false;
+-        }
+-
+-        var tenant = relative[..separator];
+-        var fileName = relative[(separator + 1)..];
+-        var shapeValid = tenant.All(char.IsAsciiDigit)
+-            && fileName.Length > 0 && fileName != "." && fileName != ".."
+-            && !fileName.Contains('/') && !fileName.Contains('\\') && !fileName.Contains(':');
+-        if (!shapeValid)
+-        {
+-            return false;
+-        }
+-
+-        storagePath = relative;
+-        return true;
+-    }
+-
+-    public bool TryGetLocalPath(string storagePath, out string fullPath)
+-    {
+-        fullPath = Path.GetFullPath(Path.Combine(options.Value.FileStorageRoot, storagePath));
+-        var root = Path.GetFullPath(options.Value.FileStorageRoot)
+-            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+-        return fullPath.StartsWith(root, StringComparison.Ordinal);
+-    }
+-}
+diff --git a/Backend/src/Cike.OS.Runtime/RuntimeOptions.cs b/Backend/src/Cike.OS.Runtime/RuntimeOptions.cs
+index 29d4c8a..6a5aca0 100644
+--- a/Backend/src/Cike.OS.Runtime/RuntimeOptions.cs
++++ b/Backend/src/Cike.OS.Runtime/RuntimeOptions.cs
+@@ -10,15 +10,6 @@ public sealed class RuntimeOptions
+     /// <summary>平台系统提示，每一轮都放在最前面。</summary>
+     public string SystemPrompt { get; set; } = "你是 Cike.OS 的助手，用中文回答。需要时调用可用的工具来获取信息或执行操作，并在回答中说明你做了什么。";
+ 
+-    /// <summary>会话文件的存储根目录（物理路径），同时开放为 /files 静态访问。</summary>
+-    public string FileStorageRoot { get; set; } = "conversation-files";
+-
+-    /// <summary>
+-    /// 会话文件访问地址的根：消息里记的地址是「根 + /files/相对路径」。
+-    /// 留空表示与站点同源（相对地址）；部署到公网后填站点对外地址，换成对象存储时改指向新的存储。
+-    /// </summary>
+-    public string FilePublicBaseUrl { get; set; } = string.Empty;
+-
+     /// <summary>图片交给模型的形式：传内容（开发环境）或传地址（生产环境，要求模型服务商能访问到地址）。</summary>
+     public ImageDelivery ImageDelivery { get; set; } = ImageDelivery.DataContent;
+ 
+diff --git a/Backend/src/Cike.OS.Runtime/TimedAIFunction.cs b/Backend/src/Cike.OS.Runtime/TimedAIFunction.cs
+deleted file mode 100644
+index 57b4c1a..0000000
+--- a/Backend/src/Cike.OS.Runtime/TimedAIFunction.cs
++++ /dev/null
+@@ -1,21 +0,0 @@
+-using System.Diagnostics;
+-using Microsoft.Extensions.AI;
+-
+-namespace Cike.OS.Runtime;
+-
+-/// <summary>给一次工具调用计时，结果交给处理过程的状态，随工具结果事件保存。</summary>
+-internal sealed class TimedAIFunction(AIFunction inner, Action<string, TimeSpan> onCalled) : DelegatingAIFunction(inner)
+-{
+-    protected override async ValueTask<object?> InvokeCoreAsync(AIFunctionArguments arguments, CancellationToken cancellationToken)
+-    {
+-        var stopwatch = Stopwatch.StartNew();
+-        try
+-        {
+-            return await base.InvokeCoreAsync(arguments, cancellationToken);
+-        }
+-        finally
+-        {
+-            onCalled(Name, stopwatch.Elapsed);
+-        }
+-    }
+-}
+diff --git a/Backend/src/Cike.OS.Runtime/TimingChatClient.cs b/Backend/src/Cike.OS.Runtime/TimingChatClient.cs
+deleted file mode 100644
+index 596eb6c..0000000
+--- a/Backend/src/Cike.OS.Runtime/TimingChatClient.cs
++++ /dev/null
+@@ -1,41 +0,0 @@
+-using System.Diagnostics;
+-using System.Runtime.CompilerServices;
+-using Microsoft.Extensions.AI;
+-
+-namespace Cike.OS.Runtime;
+-
+-/// <summary>
+-/// 给每次模型调用计时：从发出请求到回复读完为止，结果记到这次处理过程的状态里，随模型回复的事件保存。
+-/// 它包在最里面，量的只是模型本身的耗时。
+-/// </summary>
+-internal sealed class TimingChatClient(IChatClient inner, ConversationRunState state) : DelegatingChatClient(inner)
+-{
+-    public override async Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
+-    {
+-        var stopwatch = Stopwatch.StartNew();
+-        try
+-        {
+-            return await base.GetResponseAsync(messages, options, cancellationToken);
+-        }
+-        finally
+-        {
+-            state.RecordModelCall(stopwatch.Elapsed);
+-        }
+-    }
+-
+-    public override async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+-    {
+-        var stopwatch = Stopwatch.StartNew();
+-        try
+-        {
+-            await foreach (var update in base.GetStreamingResponseAsync(messages, options, cancellationToken))
+-            {
+-                yield return update;
+-            }
+-        }
+-        finally
+-        {
+-            state.RecordModelCall(stopwatch.Elapsed);
+-        }
+-    }
+-}
+diff --git a/Backend/src/Cike.OS.Service.Open/CikeOSServiceOpenModule.cs b/Backend/src/Cike.OS.Service.Open/CikeOSServiceOpenModule.cs
+index 91122ff..a815af0 100644
+--- a/Backend/src/Cike.OS.Service.Open/CikeOSServiceOpenModule.cs
++++ b/Backend/src/Cike.OS.Service.Open/CikeOSServiceOpenModule.cs
+@@ -93,25 +93,8 @@ public class CikeOSServiceOpenModule : CikeModule
+ 
+         context.GetApplicationBuilder().UseMultiTenant();
+ 
+-        // 会话文件：本地磁盘目录开放为 /files 静态访问。图片允许浏览器直接打开，其他类型一律按附件下载，
++        // 会话文件：本地磁盘目录开放为 /{StorageDirectory} 静态访问。图片允许浏览器直接打开，其他类型一律按附件下载，
+         // 避免上传的网页类文件在站内被直接运行。
+-        var runtimeOptions = context.GetApplicationBuilder().ApplicationServices.GetRequiredService<IOptions<RuntimeOptions>>().Value;
+-        Directory.CreateDirectory(runtimeOptions.FileStorageRoot);
+-        context.GetApplicationBuilder().UseStaticFiles(new StaticFileOptions
+-        {
+-            FileProvider = new PhysicalFileProvider(Path.GetFullPath(runtimeOptions.FileStorageRoot)),
+-            RequestPath = LocalConversationFileStorage.RequestPath,
+-            OnPrepareResponse = ctx =>
+-            {
+-                ctx.Context.Response.Headers.XContentTypeOptions = "nosniff";
+-                if (ctx.Context.Response.ContentType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) != true)
+-                {
+-                    ctx.Context.Response.Headers.ContentDisposition = $"attachment; filename*=UTF-8''{Uri.EscapeDataString(Path.GetFileName(ctx.File.Name))}";
+-                }
+-            },
+-        });
+-
+-        // 通用文件存储：本地磁盘目录开放为 /{StorageDirectory} 静态访问，响应头沿用会话文件那套安全策略
+         var fileStorageOptions = context.GetApplicationBuilder().ApplicationServices
+             .GetRequiredService<IOptions<FileStorageOptions>>().Value;
+         Directory.CreateDirectory(fileStorageOptions.StorageDirectory);
+diff --git a/Backend/tests/Cike.OS.Tests/ConversationHttpTests.cs b/Backend/tests/Cike.OS.Tests/ConversationHttpTests.cs
+index 6e64eca..3c08559 100644
+--- a/Backend/tests/Cike.OS.Tests/ConversationHttpTests.cs
++++ b/Backend/tests/Cike.OS.Tests/ConversationHttpTests.cs
+@@ -4,10 +4,10 @@ using System.Text;
+ using Cike.OS.Application.Contracts.ConversationMessages.Dtos;
+ using Cike.OS.Application.Contracts.Conversations.Dtos;
+ using Cike.OS.Application.Contracts.ModelProviders.Dtos;
+-using Cike.OS.Application.FileStorages;
+ using Cike.OS.Domain.Entities;
+ using Cike.OS.Domain.Shared.Enums;
+ using Cike.OS.Domain.Shared.ValueObjects;
++using Cike.OS.Runtime;
+ using Cike.Uow;
+ using Microsoft.Extensions.AI;
+ using Microsoft.Extensions.DependencyInjection;
+@@ -16,7 +16,7 @@ namespace Cike.OS.Tests;
+ 
+ /// <summary>
+ /// 对话运行时的 HTTP 测试：起真实主服务入口，模型换成按脚本回复的假模型。
+-/// 覆盖创建会话并发送、回复完成后的消息与事件、文件处理、需要确认的工具调用、停止前的互斥、重新生成、删除。
++/// 覆盖创建会话并发送、回复完成后的消息与事件、文件（先上传再按引用发送）、需要确认的工具调用、停止前的互斥、删除。
+ /// </summary>
+ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<ServiceOpenTestHost>
+ {
+@@ -66,10 +66,8 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
+         Assert.Contains(host.ChatFactory.Requests, request => RequestText(request).Contains("第一问") && RequestText(request).Contains("第一次回复"));
+         Assert.Equal(2, detail.Messages.Count);
+ 
+-        // 消息序号在会话内从 1 递增，由数据库分配；模型回复的事件带这次模型调用的耗时
++        // 消息序号在会话内从 1 递增，由数据库分配
+         Assert.Equal([1L, 2L], detail.Messages.Select(x => x.Sequence).ToList());
+-        Assert.All(detail.Messages.Select(x => x.Events[^1]), x => Assert.NotNull(x.Duration));
+-        Assert.Null(detail.Messages[0].Events[0].Duration);
+     }
+ 
+     private static string RequestText(IList<ChatMessage> request) =>
+@@ -93,34 +91,34 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
+     {
+         var client = await host.CreateClientAsync();
+         var providerId = await CreateModelProviderAsync(client);
++        var uploaded = await UploadAsync(client, "a.png", "image/png", [1, 2, 3]);
+ 
+         var response = await client.PostAsJsonAsync(BaseUrl,
+-            new SendMessageDto { Contents = [Text("看看这张图"), File("a.png", "image/png", [1, 2, 3])], ModelProviderId = providerId, ModelName = "glm-4" });
++            new SendMessageDto { Contents = [Text("看看这张图"), HostedFile(uploaded)], ModelProviderId = providerId, ModelName = "glm-4" });
+ 
+         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+         Assert.Contains("不支持图片", await response.Content.ReadAsStringAsync());
+     }
+ 
+     [Fact]
+-    public async Task Send_TextFile_ExtractedTextGoesToModelAndFileIsDownloadable()
++    public async Task Send_TextFile_ExtractedTextGoesToModelAndEventKeepsReference()
+     {
+         var client = await host.CreateClientAsync();
+         var providerId = await CreateModelProviderAsync(client);
+         host.ChatFactory.EnqueueText("文件里写的是你好");
++        var uploaded = await UploadAsync(client, "notes.txt", "text/plain", Encoding.UTF8.GetBytes("文件里的内容是你好"));
+ 
+-        var result = await SendAsync(client, providerId, Text("总结这个文件"), File("notes.txt", "text/plain", Encoding.UTF8.GetBytes("文件里的内容是你好")));
++        var result = await SendAsync(client, providerId, Text("总结这个文件"), HostedFile(uploaded));
+         var detail = await WaitStatusAsync(client, result, ConversationMessageStatus.Completed);
+ 
+-        // 模型看到的是提取出来的文字，而不是文件地址
+-        Assert.Contains(host.ChatFactory.Requests, request => RequestText(request).Contains("文件里的内容是你好"));
++        // 模型看到的是提取出来、包在 <file> 标记里的文字，而不是文件引用
++        Assert.Contains(host.ChatFactory.Requests, request =>
++            RequestText(request).Contains("<file name=\"notes.txt\">") && RequestText(request).Contains("文件里的内容是你好"));
+ 
+-        // 历史里记的是访问地址，带上文件名
+-        var file = Assert.Single(detail.Messages[0].Events[0].Contents.OfType<UriContent>());
+-        Assert.Equal("notes.txt", file.AdditionalProperties?["filename"]?.ToString());
+-        var download = await client.GetAsync(file.Uri);
+-        Assert.Equal(HttpStatusCode.OK, download.StatusCode);
+-        Assert.Equal("attachment", download.Content.Headers.ContentDisposition?.DispositionType);
+-        Assert.Equal("文件里的内容是你好", await download.Content.ReadAsStringAsync());
++        // 历史里记的是文件引用（HostedFileContent），不是解析结果
++        var reference = Assert.Single(detail.Messages[0].Events[0].Contents.OfType<HostedFileContent>());
++        Assert.Equal(uploaded.Id.ToString(), reference.FileId);
++        Assert.Equal("notes.txt", reference.Name);
+     }
+ 
+     [Fact]
+@@ -203,13 +201,37 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
+         var client = await host.CreateClientAsync();
+         var providerId = await CreateModelProviderAsync(client);
+         host.ChatFactory.EnqueueText("收到");
+-        var result = await SendAsync(client, providerId, Text("发个文件"), File("a.txt", "text/plain", [65]));
+-        var detail = await WaitStatusAsync(client, result, ConversationMessageStatus.Completed);
+-        var file = Assert.Single(detail.Messages[0].Events[0].Contents.OfType<UriContent>());
++        var uploaded = await UploadAsync(client, "a.txt", "text/plain", [65]);
++        var result = await SendAsync(client, providerId, Text("发个文件"), HostedFile(uploaded));
++        await WaitStatusAsync(client, result, ConversationMessageStatus.Completed);
++
++        // 关联后可读：文件确实落在这个会话名下
++        using (var scope = host.Services.CreateScope())
++        {
++            var storage = scope.ServiceProvider.GetRequiredService<IFileStorage>();
++            Assert.Equal("A", Encoding.UTF8.GetString(await storage.GetBytesAsync(uploaded.StoragePath)));
++        }
+ 
+         await client.DeleteAsync($"{BaseUrl}/{result.ConversationId}");
+ 
+-        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(file.Uri)).StatusCode);
++        // 删除会话后磁盘文件也被删掉（后台事件异步删，轮询等待）
++        using var after = host.Services.CreateScope();
++        var storage2 = after.ServiceProvider.GetRequiredService<IFileStorage>();
++        var gone = false;
++        for (var i = 0; i < 50 && !gone; i++)
++        {
++            try
++            {
++                await storage2.GetBytesAsync(uploaded.StoragePath);
++                await Task.Delay(100);
++            }
++            catch (Exception)
++            {
++                gone = true;
++            }
++        }
++
++        Assert.True(gone, "删除会话后文件仍在磁盘上。");
+     }
+ 
+     [Fact]
+@@ -227,10 +249,13 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
+         Assert.Contains("event: event", body);
+         Assert.Contains("\"role\":\"assistant\"", body);
+         Assert.Contains("\"$type\":\"text\"", body);
++        // 事件负载带 Id（用于前端去重与排序），不再有 sequence / duration
++        Assert.Contains("\"id\":", body);
++        Assert.DoesNotContain("\"sequence\":", body);
++        Assert.DoesNotContain("\"duration\":", body);
+ 
+         // 推给浏览器的内容里，中文按 JSON 的 \u 转义保存
+         Assert.Contains("\\u4F60\\u597D", body);
+-        Assert.Contains("\"sequence\":2", body);
+     }
+ 
+     [Fact]
+@@ -250,38 +275,24 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
+         var toolResult = Assert.Single(events[2].Contents.OfType<FunctionResultContent>());
+         Assert.Equal("call-plain", toolResult.CallId);
+         Assert.Equal("普通工具执行完了。", Assert.Single(events[3].Contents.OfType<TextContent>()).Text);
+-
+-        // 模型回复记模型调用的耗时，工具结果记工具调用的耗时，用户输入没有
+-        Assert.NotNull(events[1].Duration);
+-        Assert.NotNull(events[2].Duration);
+-        Assert.Null(events[0].Duration);
+     }
+ 
+     [Fact]
+-    public async Task Send_WithFileAddressOutsideStorageOrNotOwned_Returns400()
++    public async Task Send_WithUnknownFileId_Returns400()
+     {
+         var client = await host.CreateClientAsync();
+         var providerId = await CreateModelProviderAsync(client);
+ 
+-        // 地址形状不是本服务生成的（路径里带上级目录）：直接拒绝，不会拿它去读磁盘
+-        var escaping = await client.PostAsJsonAsync(BaseUrl, new SendMessageDto
++        // 引用一个不存在的文件 Id：整条请求被拒绝，不会进入处理
++        var response = await client.PostAsJsonAsync(BaseUrl, new SendMessageDto
+         {
+-            Contents = [new UriContent(new Uri("/files/../../appsettings.json", UriKind.Relative), "text/plain"), new TextContent("读这个文件")],
++            Contents = [new HostedFileContent("999999999999") { Name = "ghost.txt", MediaType = "text/plain" }, new TextContent("读这个文件")],
+             ModelProviderId = providerId,
+             ModelName = "glm-4",
+         });
+-        Assert.Equal(HttpStatusCode.BadRequest, escaping.StatusCode);
+-        Assert.Contains("文件地址无效", await escaping.Content.ReadAsStringAsync());
+ 
+-        // 形状正确但这个会话里没有保存过这个文件
+-        var missing = await client.PostAsJsonAsync(BaseUrl, new SendMessageDto
+-        {
+-            Contents = [new UriContent(new Uri("/files/0/0123456789abcdef0123456789abcdef.txt", UriKind.Relative), "text/plain"), new TextContent("读这个文件")],
+-            ModelProviderId = providerId,
+-            ModelName = "glm-4",
+-        });
+-        Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
+-        Assert.Contains("文件不存在", await missing.Content.ReadAsStringAsync());
++        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
++        Assert.Contains("文件不存在", await response.Content.ReadAsStringAsync());
+     }
+ 
+     [Fact]
+@@ -316,15 +327,8 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
+     public async Task UploadFile_WithoutConversation_SavesFileAndReturnsRecord()
+     {
+         var client = await host.CreateClientAsync();
+-        var content = new MultipartFormDataContent
+-        {
+-            { new ByteArrayContent(Encoding.UTF8.GetBytes("上传的内容")) { Headers = { ContentType = new("text/plain") } }, "files", "notes.txt" },
+-        };
+-
+-        var response = await client.PostAsync($"{BaseUrl}/UploadConversationFile", content);
++        var file = await UploadAsync(client, "notes.txt", "text/plain", Encoding.UTF8.GetBytes("上传的内容"));
+ 
+-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+-        var file = Assert.Single((await response.Content.ReadFromJsonAsync<List<ConversationFileDto>>())!);
+         Assert.Equal("notes.txt", file.Name);
+         Assert.Equal(Encoding.UTF8.GetByteCount("上传的内容"), file.Size);
+         Assert.Equal("text/plain", file.MimeType);
+@@ -343,14 +347,8 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
+         var client = await host.CreateClientAsync();
+         var conversationId = await CreateConversationAsync();
+ 
+-        var content = new MultipartFormDataContent
+-        {
+-            { new ByteArrayContent(Encoding.UTF8.GetBytes("会话里的文件")) { Headers = { ContentType = new("text/plain") } }, "files", "a.txt" },
+-        };
+-        var response = await client.PostAsync($"{BaseUrl}/UploadConversationFile?conversationId={conversationId}", content);
++        var file = await UploadAsync(client, "a.txt", "text/plain", Encoding.UTF8.GetBytes("会话里的文件"), conversationId);
+ 
+-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+-        var file = Assert.Single((await response.Content.ReadFromJsonAsync<List<ConversationFileDto>>())!);
+         Assert.Equal(conversationId, file.ConversationId);
+         Assert.Equal(0, file.ConversationMessageId);
+ 
+@@ -425,7 +423,22 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
+ 
+     private static TextContent Text(string text) => new(text);
+ 
+-    private static DataContent File(string name, string mimeType, byte[] bytes) => new(bytes, mimeType) { Name = name };
++    /// <summary>走独立上传接口存一个文件，返回它的记录（含 Id 与存储路径）。</summary>
++    private static async Task<ConversationFileDto> UploadAsync(HttpClient client, string name, string mimeType, byte[] bytes, long? conversationId = null)
++    {
++        var content = new MultipartFormDataContent
++        {
++            { new ByteArrayContent(bytes) { Headers = { ContentType = new(mimeType) } }, "files", name },
++        };
++        var url = conversationId is null ? $"{BaseUrl}/UploadConversationFile" : $"{BaseUrl}/UploadConversationFile?conversationId={conversationId}";
++        var response = await client.PostAsync(url, content);
++        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
++        return Assert.Single((await response.Content.ReadFromJsonAsync<List<ConversationFileDto>>())!);
++    }
++
++    /// <summary>把一个已上传的文件变成发送请求里的引用。</summary>
++    private static HostedFileContent HostedFile(ConversationFileDto file) =>
++        new(file.Id.ToString()) { Name = file.Name, MediaType = file.MimeType };
+ 
+     private static Task<HttpResponseMessage> PostMessageAsync(HttpClient client, long conversationId, long providerId, string modelName, AIContent[] contents) =>
+         client.PostAsJsonAsync($"{BaseUrl}/{conversationId}/SendMessage",
+@@ -436,7 +449,7 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
+     {
+         var created = await client.PostAsJsonAsync("/api/v1/ModelProviders", new CreateModelProviderDto
+         {
+-            Name = "测试提供方",
++            Name = $"测试提供方-{Guid.NewGuid():N}",
+             Protocol = ModelProviderProtocol.OpenAIChatCompletion,
+             BaseUrl = "https://example.invalid/v1",
+             ApiKey = "sk-test",
+@@ -447,7 +460,7 @@ public class ConversationHttpTests(ServiceOpenTestHost host) : IClassFixture<Ser
+         return long.Parse((await created.Content.ReadFromJsonAsync<string>())!);
+     }
+ 
+-    /// <summary>直接写入一个空会话，返回它的 Id（上传文件只需要一个真实存在的会话 id）。</summary>
++    /// <summary>直接写入一个空会话，返回它的 Id（带会话上传文件只需要一个真实存在、属于当前用户的会话 id）。</summary>
+     private async Task<long> CreateConversationAsync()
+     {
+         using var scope = host.Services.CreateScope();
+diff --git a/Backend/tests/Cike.OS.Tests/Infrastructure/FakeChatClientFactory.cs b/Backend/tests/Cike.OS.Tests/Infrastructure/FakeChatClientFactory.cs
+index 63e8ef1..33b5122 100644
+--- a/Backend/tests/Cike.OS.Tests/Infrastructure/FakeChatClientFactory.cs
++++ b/Backend/tests/Cike.OS.Tests/Infrastructure/FakeChatClientFactory.cs
+@@ -145,13 +145,13 @@ public sealed class FakeEmbeddingGenerator : IEmbeddingGenerator<string, Embeddi
+ /// </summary>
+ public sealed class FakeConversationToolFactory(IConversationToolFactory inner) : IConversationToolFactory
+ {
+-    public async Task<ConversationToolSet> CreateAsync(IReadOnlyList<EnabledTool> tools, Action<string, TimeSpan> onCalled, CancellationToken ct = default)
++    public async Task<ConversationToolSet> CreateAsync(IReadOnlyList<EnabledTool> tools, CancellationToken ct = default)
+     {
+-        var set = await inner.CreateAsync(tools, onCalled, ct);
++        var set = await inner.CreateAsync(tools, ct);
+         var confirm = AIFunctionFactory.Create(() => "已执行", "confirm_action", "一个需要用户确认后才能执行的操作");
+         var plain = AIFunctionFactory.Create(() => "普通结果", "plain_action", "一个不需要确认的操作");
+         return new ConversationToolSet(
+-            [.. set.Functions, new TimedAIFunction(new ApprovalRequiredAIFunction(confirm), onCalled), new TimedAIFunction(plain, onCalled)],
++            [.. set.Functions, new ApprovalRequiredAIFunction(confirm), plain],
+             set.Instructions,
+             []);
+     }
+diff --git a/Backend/tests/Cike.OS.Tests/MemoryHttpTests.cs b/Backend/tests/Cike.OS.Tests/MemoryHttpTests.cs
+index b9b702e..dc21078 100644
+--- a/Backend/tests/Cike.OS.Tests/MemoryHttpTests.cs
++++ b/Backend/tests/Cike.OS.Tests/MemoryHttpTests.cs
+@@ -2,7 +2,9 @@ using System.Net;
+ using System.Net.Http.Json;
+ using Cike.OS.Application.Contracts.Conversations.Dtos;
+ using Cike.OS.Application.Contracts.Memories.Dtos;
++using Cike.OS.Application.Contracts.ModelProviders.Dtos;
+ using Cike.OS.Domain.Shared.Enums;
++using Cike.OS.Domain.Shared.ValueObjects;
+ using Cike.Uow;
+ using Microsoft.Extensions.AI;
+ 
+@@ -54,7 +56,7 @@ public class MemoryHttpTests(ServiceOpenTestHost host) : IClassFixture<ServiceOp
+         host.ChatFactory.ExtractionResponse = """[{"action":"add","id":null,"type":"user","content":"用户是后端开发，主要写 .NET","importance":8}]""";
+         host.ChatFactory.EnqueueText("记住了", "好的");
+ 
+-        var providerId = await CreateModelProviderAsync();
++        var providerId = await CreateModelProviderAsync(client);
+         var first = await SendAsync(client, providerId, "我是后端开发，主要写 .NET");
+         await WaitCompletedAsync(client, first.ConversationId);
+ 
+@@ -75,7 +77,7 @@ public class MemoryHttpTests(ServiceOpenTestHost host) : IClassFixture<ServiceOp
+         host.ChatFactory.ExtractionResponse = """[{"action":"add","id":null,"type":"reference","content":"我的 api_key=sk-abcdefghijklmnopqrstuvwxyz","importance":5}]""";
+         host.ChatFactory.EnqueueText("好的");
+ 
+-        var providerId = await CreateModelProviderAsync();
++        var providerId = await CreateModelProviderAsync(client);
+         var result = await SendAsync(client, providerId, "我的密钥是 api_key=sk-abcdefghijklmnopqrstuvwxyz");
+         await WaitCompletedAsync(client, result.ConversationId);
+         await WaitForExtractionAsync();
+@@ -117,22 +119,26 @@ public class MemoryHttpTests(ServiceOpenTestHost host) : IClassFixture<ServiceOp
+     {
+         using var scope = host.Services.CreateScope();
+         var entries = scope.ServiceProvider.GetRequiredService<Cike.Data.Domain.Repositories.IRepository<Cike.OS.Domain.Entities.MemoryEntry, long>>();
+-        var entry = Cike.OS.Domain.Entities.MemoryEntry.Create("dev-user", type, content, 5, 1);
++        var entry = Cike.OS.Domain.Entities.MemoryEntry.Create(Cike.OS.Service.Open.DevelopmentCurrentUser.UserId, type, content, 5, 1);
+         await entries.InsertAsync(entry);
+         await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().CommitAsync();
+         return new MemoryEntryItemDto { Id = entry.Id, Content = entry.Content };
+     }
+ 
+-    private async Task<long> CreateModelProviderAsync()
++    /// <summary>走 HTTP 接口创建模型提供方（含一个不支持图片的模型 glm-4）：创建接口会把模型写进缓存，发消息时校验才过得了。</summary>
++    private static async Task<long> CreateModelProviderAsync(HttpClient client)
+     {
+-        using var scope = host.Services.CreateScope();
+-        var providers = scope.ServiceProvider.GetRequiredService<Cike.Data.Domain.Repositories.IRepository<Cike.OS.Domain.Entities.ModelProvider, long>>();
+-        var provider = Cike.OS.Domain.Entities.ModelProvider.Create("记忆测试提供方", Cike.OS.Domain.Shared.Enums.ModelProviderProtocol.OpenAIChatCompletion,
+-            "https://example.invalid/v1", "sk-test", new Cike.OS.Domain.Shared.ValueObjects.OpenAIChatCompletionModelProviderSetting(),
+-            [Cike.OS.Domain.Entities.ModelEntity.Create("glm-4", null, false)]);
+-        await providers.InsertAsync(provider);
+-        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().CommitAsync();
+-        return provider.Id;
++        var created = await client.PostAsJsonAsync("/api/v1/ModelProviders", new CreateModelProviderDto
++        {
++            Name = $"记忆测试提供方-{Guid.NewGuid():N}",
++            Protocol = ModelProviderProtocol.OpenAIChatCompletion,
++            BaseUrl = "https://example.invalid/v1",
++            ApiKey = "sk-test",
++            Setting = new OpenAIChatCompletionModelProviderSetting(),
++            Models = [new ModelItemDto { Name = "glm-4" }],
++        });
++        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
++        return long.Parse((await created.Content.ReadFromJsonAsync<string>())!);
+     }
+ 
+     private static async Task<SendMessageResultDto> SendAsync(HttpClient client, long providerId, string text)
+diff --git a/Backend/tests/Cike.OS.Tests/ServiceOpenTestHost.cs b/Backend/tests/Cike.OS.Tests/ServiceOpenTestHost.cs
+index ce86abf..375304f 100644
+--- a/Backend/tests/Cike.OS.Tests/ServiceOpenTestHost.cs
++++ b/Backend/tests/Cike.OS.Tests/ServiceOpenTestHost.cs
+@@ -35,7 +35,8 @@ public class ServiceOpenTestHost : WebApplicationFactory<Program>
+     {
+         builder.UseEnvironment("Development");
+         builder.UseSetting("SkillStorage:RootPath", _skillRoot);
+-        builder.UseSetting("Runtime:FileStorageRoot", _fileRoot);
++        builder.UseSetting("FileStorage:StorageDirectory", _fileRoot);
++        builder.UseSetting("FileStorage:AccessDomain", "");
+         builder.ConfigureServices(services =>
+         {
+             services.Replace(ServiceDescriptor.Transient(_ => new DbContextOptionsBuilder<CikeOSDbContext>()
+diff --git a/Frontend/cike.os/src/api/index.ts b/Frontend/cike.os/src/api/index.ts
+index 2016b4a..1078a69 100644
+--- a/Frontend/cike.os/src/api/index.ts
++++ b/Frontend/cike.os/src/api/index.ts
+@@ -1,4 +1,4 @@
+ // This file is auto-generated by @hey-api/openapi-ts
+ 
+-export { deleteApiV1ConversationsById, deleteApiV1MemoriesById, deleteApiV1ModelProvidersById, deleteApiV1ToolPackagesById, deleteApiV1ToolsById, deleteApiV1UserToolPackagesById, get, getApiV1ConversationMessagesEventsById, getApiV1ConversationMessagesStreamById, getApiV1ConversationsById, getApiV1ConversationsPagedList, getApiV1MemoriesPagedList, getApiV1ModelProvidersById, getApiV1ModelProvidersModelOptionList, getApiV1ModelProvidersPagedList, getApiV1ToolPackagesById, getApiV1ToolPackagesPagedList, getApiV1ToolsById, getApiV1ToolsList, getApiV1UserToolPackagesById, getApiV1UserToolPackagesInstallableDetail, getApiV1UserToolPackagesInstallablePagedList, getApiV1UserToolPackagesPagedList, getApiV1UserToolsEnabledList, type Options, postApiV1ConversationMessagesByIdCancel, postApiV1ConversationMessagesByIdDecideToolCall, postApiV1Conversations, postApiV1ConversationsByIdSendMessage, postApiV1ModelProviders, postApiV1ModelProvidersPullModels, postApiV1ToolPackages, postApiV1Tools, postApiV1ToolsUploadSkillPackage, postApiV1UserToolPackagesInstall, putApiV1ConversationsById, putApiV1MemoriesById, putApiV1ModelProvidersById, putApiV1ToolPackagesById, putApiV1ToolsById, putApiV1UserToolsById } from './sdk.gen';
+-export type { AiAnnotation, AiContent, AiContentWritable, AnnotatedRegion, AnthropicModelProviderSetting, CitationAnnotation, ClientOptions, CodeInterpreterToolCallContent, CodeInterpreterToolCallContentWritable, CodeInterpreterToolResultContent, CodeInterpreterToolResultContentWritable, ConversationDetailDto, ConversationDetailDtoWritable, ConversationItemDto, ConversationItemDtoPagedResultDto, ConversationMessageEventItemDto, ConversationMessageEventItemDtoWritable, ConversationMessageItemDto, ConversationMessageItemDtoWritable, ConversationMessageStatus, CreateModelProviderDto, CreateToolDto, CreateToolPackageDto, DataContent, DecideToolCallDto, DeleteApiV1ConversationsByIdData, DeleteApiV1ConversationsByIdResponses, DeleteApiV1MemoriesByIdData, DeleteApiV1MemoriesByIdResponses, DeleteApiV1ModelProvidersByIdData, DeleteApiV1ModelProvidersByIdResponses, DeleteApiV1ToolPackagesByIdData, DeleteApiV1ToolPackagesByIdResponses, DeleteApiV1ToolsByIdData, DeleteApiV1ToolsByIdResponses, DeleteApiV1UserToolPackagesByIdData, DeleteApiV1UserToolPackagesByIdResponses, EnabledToolItemDto, ErrorContent, FunctionCallContent, FunctionResultContent, GetApiV1ConversationMessagesEventsByIdData, GetApiV1ConversationMessagesEventsByIdErrors, GetApiV1ConversationMessagesEventsByIdResponse, GetApiV1ConversationMessagesEventsByIdResponses, GetApiV1ConversationMessagesStreamByIdData, GetApiV1ConversationMessagesStreamByIdResponses, GetApiV1ConversationsByIdData, GetApiV1ConversationsByIdErrors, GetApiV1ConversationsByIdResponse, GetApiV1ConversationsByIdResponses, GetApiV1ConversationsPagedListData, GetApiV1ConversationsPagedListResponse, GetApiV1ConversationsPagedListResponses, GetApiV1MemoriesPagedListData, GetApiV1MemoriesPagedListResponse, GetApiV1MemoriesPagedListResponses, GetApiV1ModelProvidersByIdData, GetApiV1ModelProvidersByIdErrors, GetApiV1ModelProvidersByIdResponse, GetApiV1ModelProvidersByIdResponses, GetApiV1ModelProvidersModelOptionListData, GetApiV1ModelProvidersModelOptionListResponse, GetApiV1ModelProvidersModelOptionListResponses, GetApiV1ModelProvidersPagedListData, GetApiV1ModelProvidersPagedListResponse, GetApiV1ModelProvidersPagedListResponses, GetApiV1ToolPackagesByIdData, GetApiV1ToolPackagesByIdErrors, GetApiV1ToolPackagesByIdResponse, GetApiV1ToolPackagesByIdResponses, GetApiV1ToolPackagesPagedListData, GetApiV1ToolPackagesPagedListResponse, GetApiV1ToolPackagesPagedListResponses, GetApiV1ToolsByIdData, GetApiV1ToolsByIdErrors, GetApiV1ToolsByIdResponse, GetApiV1ToolsByIdResponses, GetApiV1ToolsListData, GetApiV1ToolsListResponse, GetApiV1ToolsListResponses, GetApiV1UserToolPackagesByIdData, GetApiV1UserToolPackagesByIdErrors, GetApiV1UserToolPackagesByIdResponse, GetApiV1UserToolPackagesByIdResponses, GetApiV1UserToolPackagesInstallableDetailData, GetApiV1UserToolPackagesInstallableDetailErrors, GetApiV1UserToolPackagesInstallableDetailResponse, GetApiV1UserToolPackagesInstallableDetailResponses, GetApiV1UserToolPackagesInstallablePagedListData, GetApiV1UserToolPackagesInstallablePagedListResponse, GetApiV1UserToolPackagesInstallablePagedListResponses, GetApiV1UserToolPackagesPagedListData, GetApiV1UserToolPackagesPagedListResponse, GetApiV1UserToolPackagesPagedListResponses, GetApiV1UserToolsEnabledListData, GetApiV1UserToolsEnabledListResponse, GetApiV1UserToolsEnabledListResponses, GetData, GetResponse, GetResponses, HostedFileContent, HostedVectorStoreContent, HttpMcpToolSetting, HttpTransportMode, ImageGenerationToolCallContent, ImageGenerationToolResultContent, ImageGenerationToolResultContentWritable, InputRequestContent, InputRequestContentWritable, InputResponseContent, InputResponseContentWritable, InstallableToolItemDto, InstallableToolPackageDetailDto, InstallableToolPackageItemDto, InstallableToolPackageItemDtoPagedResultDto, InstallUserToolPackageDto, InstallUserToolValuesDto, McpServerToolCallContent, McpServerToolResultContent, McpServerToolResultContentWritable, MemoryEntryItemDto, MemoryEntryItemDtoPagedResultDto, MemoryEntryStatus, MemoryType, ModelItemDto, ModelOptionItemDto, ModelProviderDetailDto, ModelProviderItemDto, ModelProviderItemDtoPagedResultDto, ModelProviderProtocol, ModelProviderSetting, OpenAiChatCompletionModelProviderSetting, OpenAiResponseModelProviderSetting, PostApiV1ConversationMessagesByIdCancelData, PostApiV1ConversationMessagesByIdCancelResponses, PostApiV1ConversationMessagesByIdDecideToolCallData, PostApiV1ConversationMessagesByIdDecideToolCallResponses, PostApiV1ConversationsByIdSendMessageData, PostApiV1ConversationsByIdSendMessageResponse, PostApiV1ConversationsByIdSendMessageResponses, PostApiV1ConversationsData, PostApiV1ConversationsResponse, PostApiV1ConversationsResponses, PostApiV1ModelProvidersData, PostApiV1ModelProvidersPullModelsData, PostApiV1ModelProvidersPullModelsResponse, PostApiV1ModelProvidersPullModelsResponses, PostApiV1ModelProvidersResponse, PostApiV1ModelProvidersResponses, PostApiV1ToolPackagesData, PostApiV1ToolPackagesResponse, PostApiV1ToolPackagesResponses, PostApiV1ToolsData, PostApiV1ToolsResponse, PostApiV1ToolsResponses, PostApiV1ToolsUploadSkillPackageData, PostApiV1ToolsUploadSkillPackageResponse, PostApiV1ToolsUploadSkillPackageResponses, PostApiV1UserToolPackagesInstallData, PostApiV1UserToolPackagesInstallResponse, PostApiV1UserToolPackagesInstallResponses, PullModelsDto, PutApiV1ConversationsByIdData, PutApiV1ConversationsByIdResponses, PutApiV1MemoriesByIdData, PutApiV1MemoriesByIdResponses, PutApiV1ModelProvidersByIdData, PutApiV1ModelProvidersByIdResponses, PutApiV1ToolPackagesByIdData, PutApiV1ToolPackagesByIdResponses, PutApiV1ToolsByIdData, PutApiV1ToolsByIdResponses, PutApiV1UserToolsByIdData, PutApiV1UserToolsByIdResponses, SendMessageDto, SendMessageDtoWritable, SendMessageResultDto, SkillPackageUploadResultDto, SkillToolSetting, StdioMcpToolSetting, TextContent, TextReasoningContent, TextSpanAnnotatedRegion, ToolApprovalRequestContent, ToolApprovalRequestContentWritable, ToolApprovalResponseContent, ToolApprovalResponseContentWritable, ToolCallContent, ToolDetailDto, ToolItemDto, ToolPackageDetailDto, ToolPackageItemDto, ToolPackageItemDtoPagedResultDto, ToolParameterDefinition, ToolResultContent, ToolSetting, ToolType, ToolValue, ToolValueType, UpdateConversationDto, UpdateMemoryEntryDto, UpdateModelProviderDto, UpdateToolDto, UpdateToolPackageDto, UpdateUserToolDto, UriContent, UsageContent, UsageDetails, UserToolItemDto, UserToolPackageDetailDto, UserToolPackageItemDto, UserToolPackageItemDtoPagedResultDto, WebSearchToolCallContent, WebSearchToolResultContent, WebSearchToolResultContentWritable } from './types.gen';
++export { deleteApiV1ConversationsById, deleteApiV1MemoriesById, deleteApiV1ModelProvidersById, deleteApiV1ToolPackagesById, deleteApiV1ToolsById, deleteApiV1UserToolPackagesById, get, getApiV1ConversationMessagesEventsById, getApiV1ConversationMessagesStreamById, getApiV1ConversationsById, getApiV1ConversationsPagedList, getApiV1MemoriesPagedList, getApiV1ModelProvidersById, getApiV1ModelProvidersModelOptionList, getApiV1ModelProvidersPagedList, getApiV1ToolPackagesById, getApiV1ToolPackagesPagedList, getApiV1ToolsById, getApiV1ToolsList, getApiV1UserToolPackagesById, getApiV1UserToolPackagesInstallableDetail, getApiV1UserToolPackagesInstallablePagedList, getApiV1UserToolPackagesPagedList, getApiV1UserToolsEnabledList, type Options, postApiV1ConversationMessagesByIdCancel, postApiV1ConversationMessagesByIdDecideToolCall, postApiV1Conversations, postApiV1ConversationsByIdSendMessage, postApiV1ConversationsUploadConversationFile, postApiV1ModelProviders, postApiV1ModelProvidersPullModels, postApiV1ToolPackages, postApiV1Tools, postApiV1ToolsUploadSkillPackage, postApiV1UserToolPackagesInstall, putApiV1ConversationsById, putApiV1MemoriesById, putApiV1ModelProvidersById, putApiV1ToolPackagesById, putApiV1ToolsById, putApiV1UserToolsById } from './sdk.gen';
++export type { AiAnnotation, AiContent, AiContentWritable, AnnotatedRegion, AnthropicModelProviderSetting, CitationAnnotation, ClientOptions, CodeInterpreterToolCallContent, CodeInterpreterToolCallContentWritable, CodeInterpreterToolResultContent, CodeInterpreterToolResultContentWritable, ConversationDetailDto, ConversationDetailDtoWritable, ConversationFileDto, ConversationItemDto, ConversationItemDtoPagedResultDto, ConversationMessageEventItemDto, ConversationMessageEventItemDtoWritable, ConversationMessageItemDto, ConversationMessageItemDtoWritable, ConversationMessageStatus, CreateModelProviderDto, CreateToolDto, CreateToolPackageDto, DataContent, DecideToolCallDto, DeleteApiV1ConversationsByIdData, DeleteApiV1ConversationsByIdResponses, DeleteApiV1MemoriesByIdData, DeleteApiV1MemoriesByIdResponses, DeleteApiV1ModelProvidersByIdData, DeleteApiV1ModelProvidersByIdResponses, DeleteApiV1ToolPackagesByIdData, DeleteApiV1ToolPackagesByIdResponses, DeleteApiV1ToolsByIdData, DeleteApiV1ToolsByIdResponses, DeleteApiV1UserToolPackagesByIdData, DeleteApiV1UserToolPackagesByIdResponses, EnabledToolItemDto, ErrorContent, FunctionCallContent, FunctionResultContent, GetApiV1ConversationMessagesEventsByIdData, GetApiV1ConversationMessagesEventsByIdErrors, GetApiV1ConversationMessagesEventsByIdResponse, GetApiV1ConversationMessagesEventsByIdResponses, GetApiV1ConversationMessagesStreamByIdData, GetApiV1ConversationMessagesStreamByIdResponses, GetApiV1ConversationsByIdData, GetApiV1ConversationsByIdErrors, GetApiV1ConversationsByIdResponse, GetApiV1ConversationsByIdResponses, GetApiV1ConversationsPagedListData, GetApiV1ConversationsPagedListResponse, GetApiV1ConversationsPagedListResponses, GetApiV1MemoriesPagedListData, GetApiV1MemoriesPagedListResponse, GetApiV1MemoriesPagedListResponses, GetApiV1ModelProvidersByIdData, GetApiV1ModelProvidersByIdErrors, GetApiV1ModelProvidersByIdResponse, GetApiV1ModelProvidersByIdResponses, GetApiV1ModelProvidersModelOptionListData, GetApiV1ModelProvidersModelOptionListResponse, GetApiV1ModelProvidersModelOptionListResponses, GetApiV1ModelProvidersPagedListData, GetApiV1ModelProvidersPagedListResponse, GetApiV1ModelProvidersPagedListResponses, GetApiV1ToolPackagesByIdData, GetApiV1ToolPackagesByIdErrors, GetApiV1ToolPackagesByIdResponse, GetApiV1ToolPackagesByIdResponses, GetApiV1ToolPackagesPagedListData, GetApiV1ToolPackagesPagedListResponse, GetApiV1ToolPackagesPagedListResponses, GetApiV1ToolsByIdData, GetApiV1ToolsByIdErrors, GetApiV1ToolsByIdResponse, GetApiV1ToolsByIdResponses, GetApiV1ToolsListData, GetApiV1ToolsListResponse, GetApiV1ToolsListResponses, GetApiV1UserToolPackagesByIdData, GetApiV1UserToolPackagesByIdErrors, GetApiV1UserToolPackagesByIdResponse, GetApiV1UserToolPackagesByIdResponses, GetApiV1UserToolPackagesInstallableDetailData, GetApiV1UserToolPackagesInstallableDetailErrors, GetApiV1UserToolPackagesInstallableDetailResponse, GetApiV1UserToolPackagesInstallableDetailResponses, GetApiV1UserToolPackagesInstallablePagedListData, GetApiV1UserToolPackagesInstallablePagedListResponse, GetApiV1UserToolPackagesInstallablePagedListResponses, GetApiV1UserToolPackagesPagedListData, GetApiV1UserToolPackagesPagedListResponse, GetApiV1UserToolPackagesPagedListResponses, GetApiV1UserToolsEnabledListData, GetApiV1UserToolsEnabledListResponse, GetApiV1UserToolsEnabledListResponses, GetData, GetResponse, GetResponses, HostedFileContent, HostedVectorStoreContent, HttpMcpToolSetting, HttpTransportMode, ImageGenerationToolCallContent, ImageGenerationToolResultContent, ImageGenerationToolResultContentWritable, InputRequestContent, InputRequestContentWritable, InputResponseContent, InputResponseContentWritable, InstallableToolItemDto, InstallableToolPackageDetailDto, InstallableToolPackageItemDto, InstallableToolPackageItemDtoPagedResultDto, InstallUserToolPackageDto, InstallUserToolValuesDto, McpServerToolCallContent, McpServerToolResultContent, McpServerToolResultContentWritable, MemoryEntryItemDto, MemoryEntryItemDtoPagedResultDto, MemoryEntryStatus, MemoryType, ModelItemDto, ModelOptionItemDto, ModelProviderDetailDto, ModelProviderItemDto, ModelProviderItemDtoPagedResultDto, ModelProviderProtocol, ModelProviderSetting, OpenAiChatCompletionModelProviderSetting, OpenAiResponseModelProviderSetting, PostApiV1ConversationMessagesByIdCancelData, PostApiV1ConversationMessagesByIdCancelResponses, PostApiV1ConversationMessagesByIdDecideToolCallData, PostApiV1ConversationMessagesByIdDecideToolCallResponses, PostApiV1ConversationsByIdSendMessageData, PostApiV1ConversationsByIdSendMessageResponse, PostApiV1ConversationsByIdSendMessageResponses, PostApiV1ConversationsData, PostApiV1ConversationsResponse, PostApiV1ConversationsResponses, PostApiV1ConversationsUploadConversationFileData, PostApiV1ConversationsUploadConversationFileResponse, PostApiV1ConversationsUploadConversationFileResponses, PostApiV1ModelProvidersData, PostApiV1ModelProvidersPullModelsData, PostApiV1ModelProvidersPullModelsResponse, PostApiV1ModelProvidersPullModelsResponses, PostApiV1ModelProvidersResponse, PostApiV1ModelProvidersResponses, PostApiV1ToolPackagesData, PostApiV1ToolPackagesResponse, PostApiV1ToolPackagesResponses, PostApiV1ToolsData, PostApiV1ToolsResponse, PostApiV1ToolsResponses, PostApiV1ToolsUploadSkillPackageData, PostApiV1ToolsUploadSkillPackageResponse, PostApiV1ToolsUploadSkillPackageResponses, PostApiV1UserToolPackagesInstallData, PostApiV1UserToolPackagesInstallResponse, PostApiV1UserToolPackagesInstallResponses, PullModelsDto, PutApiV1ConversationsByIdData, PutApiV1ConversationsByIdResponses, PutApiV1MemoriesByIdData, PutApiV1MemoriesByIdResponses, PutApiV1ModelProvidersByIdData, PutApiV1ModelProvidersByIdResponses, PutApiV1ToolPackagesByIdData, PutApiV1ToolPackagesByIdResponses, PutApiV1ToolsByIdData, PutApiV1ToolsByIdResponses, PutApiV1UserToolsByIdData, PutApiV1UserToolsByIdResponses, SendMessageDto, SendMessageDtoWritable, SendMessageResultDto, SkillPackageUploadResultDto, SkillToolSetting, StdioMcpToolSetting, TextContent, TextReasoningContent, TextSpanAnnotatedRegion, ToolApprovalRequestContent, ToolApprovalRequestContentWritable, ToolApprovalResponseContent, ToolApprovalResponseContentWritable, ToolCallContent, ToolDetailDto, ToolItemDto, ToolPackageDetailDto, ToolPackageItemDto, ToolPackageItemDtoPagedResultDto, ToolParameterDefinition, ToolResultContent, ToolSetting, ToolType, ToolValue, ToolValueType, UpdateConversationDto, UpdateMemoryEntryDto, UpdateModelProviderDto, UpdateToolDto, UpdateToolPackageDto, UpdateUserToolDto, UriContent, UsageContent, UsageDetails, UserToolItemDto, UserToolPackageDetailDto, UserToolPackageItemDto, UserToolPackageItemDtoPagedResultDto, WebSearchToolCallContent, WebSearchToolResultContent, WebSearchToolResultContentWritable } from './types.gen';
+diff --git a/Frontend/cike.os/src/api/sdk.gen.ts b/Frontend/cike.os/src/api/sdk.gen.ts
+index 9d9458d..cb3fa14 100644
+--- a/Frontend/cike.os/src/api/sdk.gen.ts
++++ b/Frontend/cike.os/src/api/sdk.gen.ts
+@@ -2,7 +2,7 @@
+ 
+ import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type TDataShape } from './client';
+ import { client } from './client.gen';
+-import type { DeleteApiV1ConversationsByIdData, DeleteApiV1ConversationsByIdResponses, DeleteApiV1MemoriesByIdData, DeleteApiV1MemoriesByIdResponses, DeleteApiV1ModelProvidersByIdData, DeleteApiV1ModelProvidersByIdResponses, DeleteApiV1ToolPackagesByIdData, DeleteApiV1ToolPackagesByIdResponses, DeleteApiV1ToolsByIdData, DeleteApiV1ToolsByIdResponses, DeleteApiV1UserToolPackagesByIdData, DeleteApiV1UserToolPackagesByIdResponses, GetApiV1ConversationMessagesEventsByIdData, GetApiV1ConversationMessagesEventsByIdErrors, GetApiV1ConversationMessagesEventsByIdResponses, GetApiV1ConversationMessagesStreamByIdData, GetApiV1ConversationMessagesStreamByIdResponses, GetApiV1ConversationsByIdData, GetApiV1ConversationsByIdErrors, GetApiV1ConversationsByIdResponses, GetApiV1ConversationsPagedListData, GetApiV1ConversationsPagedListResponses, GetApiV1MemoriesPagedListData, GetApiV1MemoriesPagedListResponses, GetApiV1ModelProvidersByIdData, GetApiV1ModelProvidersByIdErrors, GetApiV1ModelProvidersByIdResponses, GetApiV1ModelProvidersModelOptionListData, GetApiV1ModelProvidersModelOptionListResponses, GetApiV1ModelProvidersPagedListData, GetApiV1ModelProvidersPagedListResponses, GetApiV1ToolPackagesByIdData, GetApiV1ToolPackagesByIdErrors, GetApiV1ToolPackagesByIdResponses, GetApiV1ToolPackagesPagedListData, GetApiV1ToolPackagesPagedListResponses, GetApiV1ToolsByIdData, GetApiV1ToolsByIdErrors, GetApiV1ToolsByIdResponses, GetApiV1ToolsListData, GetApiV1ToolsListResponses, GetApiV1UserToolPackagesByIdData, GetApiV1UserToolPackagesByIdErrors, GetApiV1UserToolPackagesByIdResponses, GetApiV1UserToolPackagesInstallableDetailData, GetApiV1UserToolPackagesInstallableDetailErrors, GetApiV1UserToolPackagesInstallableDetailResponses, GetApiV1UserToolPackagesInstallablePagedListData, GetApiV1UserToolPackagesInstallablePagedListResponses, GetApiV1UserToolPackagesPagedListData, GetApiV1UserToolPackagesPagedListResponses, GetApiV1UserToolsEnabledListData, GetApiV1UserToolsEnabledListResponses, GetData, GetResponses, PostApiV1ConversationMessagesByIdCancelData, PostApiV1ConversationMessagesByIdCancelResponses, PostApiV1ConversationMessagesByIdDecideToolCallData, PostApiV1ConversationMessagesByIdDecideToolCallResponses, PostApiV1ConversationsByIdSendMessageData, PostApiV1ConversationsByIdSendMessageResponses, PostApiV1ConversationsData, PostApiV1ConversationsResponses, PostApiV1ModelProvidersData, PostApiV1ModelProvidersPullModelsData, PostApiV1ModelProvidersPullModelsResponses, PostApiV1ModelProvidersResponses, PostApiV1ToolPackagesData, PostApiV1ToolPackagesResponses, PostApiV1ToolsData, PostApiV1ToolsResponses, PostApiV1ToolsUploadSkillPackageData, PostApiV1ToolsUploadSkillPackageResponses, PostApiV1UserToolPackagesInstallData, PostApiV1UserToolPackagesInstallResponses, PutApiV1ConversationsByIdData, PutApiV1ConversationsByIdResponses, PutApiV1MemoriesByIdData, PutApiV1MemoriesByIdResponses, PutApiV1ModelProvidersByIdData, PutApiV1ModelProvidersByIdResponses, PutApiV1ToolPackagesByIdData, PutApiV1ToolPackagesByIdResponses, PutApiV1ToolsByIdData, PutApiV1ToolsByIdResponses, PutApiV1UserToolsByIdData, PutApiV1UserToolsByIdResponses } from './types.gen';
++import type { DeleteApiV1ConversationsByIdData, DeleteApiV1ConversationsByIdResponses, DeleteApiV1MemoriesByIdData, DeleteApiV1MemoriesByIdResponses, DeleteApiV1ModelProvidersByIdData, DeleteApiV1ModelProvidersByIdResponses, DeleteApiV1ToolPackagesByIdData, DeleteApiV1ToolPackagesByIdResponses, DeleteApiV1ToolsByIdData, DeleteApiV1ToolsByIdResponses, DeleteApiV1UserToolPackagesByIdData, DeleteApiV1UserToolPackagesByIdResponses, GetApiV1ConversationMessagesEventsByIdData, GetApiV1ConversationMessagesEventsByIdErrors, GetApiV1ConversationMessagesEventsByIdResponses, GetApiV1ConversationMessagesStreamByIdData, GetApiV1ConversationMessagesStreamByIdResponses, GetApiV1ConversationsByIdData, GetApiV1ConversationsByIdErrors, GetApiV1ConversationsByIdResponses, GetApiV1ConversationsPagedListData, GetApiV1ConversationsPagedListResponses, GetApiV1MemoriesPagedListData, GetApiV1MemoriesPagedListResponses, GetApiV1ModelProvidersByIdData, GetApiV1ModelProvidersByIdErrors, GetApiV1ModelProvidersByIdResponses, GetApiV1ModelProvidersModelOptionListData, GetApiV1ModelProvidersModelOptionListResponses, GetApiV1ModelProvidersPagedListData, GetApiV1ModelProvidersPagedListResponses, GetApiV1ToolPackagesByIdData, GetApiV1ToolPackagesByIdErrors, GetApiV1ToolPackagesByIdResponses, GetApiV1ToolPackagesPagedListData, GetApiV1ToolPackagesPagedListResponses, GetApiV1ToolsByIdData, GetApiV1ToolsByIdErrors, GetApiV1ToolsByIdResponses, GetApiV1ToolsListData, GetApiV1ToolsListResponses, GetApiV1UserToolPackagesByIdData, GetApiV1UserToolPackagesByIdErrors, GetApiV1UserToolPackagesByIdResponses, GetApiV1UserToolPackagesInstallableDetailData, GetApiV1UserToolPackagesInstallableDetailErrors, GetApiV1UserToolPackagesInstallableDetailResponses, GetApiV1UserToolPackagesInstallablePagedListData, GetApiV1UserToolPackagesInstallablePagedListResponses, GetApiV1UserToolPackagesPagedListData, GetApiV1UserToolPackagesPagedListResponses, GetApiV1UserToolsEnabledListData, GetApiV1UserToolsEnabledListResponses, GetData, GetResponses, PostApiV1ConversationMessagesByIdCancelData, PostApiV1ConversationMessagesByIdCancelResponses, PostApiV1ConversationMessagesByIdDecideToolCallData, PostApiV1ConversationMessagesByIdDecideToolCallResponses, PostApiV1ConversationsByIdSendMessageData, PostApiV1ConversationsByIdSendMessageResponses, PostApiV1ConversationsData, PostApiV1ConversationsResponses, PostApiV1ConversationsUploadConversationFileData, PostApiV1ConversationsUploadConversationFileResponses, PostApiV1ModelProvidersData, PostApiV1ModelProvidersPullModelsData, PostApiV1ModelProvidersPullModelsResponses, PostApiV1ModelProvidersResponses, PostApiV1ToolPackagesData, PostApiV1ToolPackagesResponses, PostApiV1ToolsData, PostApiV1ToolsResponses, PostApiV1ToolsUploadSkillPackageData, PostApiV1ToolsUploadSkillPackageResponses, PostApiV1UserToolPackagesInstallData, PostApiV1UserToolPackagesInstallResponses, PutApiV1ConversationsByIdData, PutApiV1ConversationsByIdResponses, PutApiV1MemoriesByIdData, PutApiV1MemoriesByIdResponses, PutApiV1ModelProvidersByIdData, PutApiV1ModelProvidersByIdResponses, PutApiV1ToolPackagesByIdData, PutApiV1ToolPackagesByIdResponses, PutApiV1ToolsByIdData, PutApiV1ToolsByIdResponses, PutApiV1UserToolsByIdData, PutApiV1UserToolsByIdResponses } from './types.gen';
+ 
+ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
+     /**
+@@ -72,6 +72,17 @@ export const postApiV1ConversationsByIdSendMessage = <ThrowOnError extends boole
+     }
+ });
+ 
++export const postApiV1ConversationsUploadConversationFile = <ThrowOnError extends boolean = false>(options: Options<PostApiV1ConversationsUploadConversationFileData, ThrowOnError>): RequestResult<PostApiV1ConversationsUploadConversationFileResponses, unknown, ThrowOnError> => (options.client ?? client).post<PostApiV1ConversationsUploadConversationFileResponses, unknown, ThrowOnError>({
++    ...formDataBodySerializer,
++    security: [{ scheme: 'bearer', type: 'http' }],
++    url: '/api/v1/Conversations/UploadConversationFile',
++    ...options,
++    headers: {
++        'Content-Type': null,
++        ...options.headers
++    }
++});
++
+ export const getApiV1ConversationsPagedList = <ThrowOnError extends boolean = false>(options: Options<GetApiV1ConversationsPagedListData, ThrowOnError>): RequestResult<GetApiV1ConversationsPagedListResponses, unknown, ThrowOnError> => (options.client ?? client).get<GetApiV1ConversationsPagedListResponses, unknown, ThrowOnError>({
+     security: [{ scheme: 'bearer', type: 'http' }],
+     url: '/api/v1/Conversations/PagedList',
+diff --git a/Frontend/cike.os/src/api/types.gen.ts b/Frontend/cike.os/src/api/types.gen.ts
+index b1a94d0..a1e895f 100644
+--- a/Frontend/cike.os/src/api/types.gen.ts
++++ b/Frontend/cike.os/src/api/types.gen.ts
+@@ -74,10 +74,9 @@ export type ConversationItemDtoPagedResultDto = {
+ };
+ 
+ export type ConversationMessageEventItemDto = {
+-    sequence?: number;
++    id?: string;
+     role?: string | null;
+     contents?: Array<AiContent | CodeInterpreterToolCallContent | CodeInterpreterToolResultContent | DataContent | ErrorContent | FunctionCallContent | FunctionResultContent | HostedFileContent | HostedVectorStoreContent | ImageGenerationToolCallContent | ImageGenerationToolResultContent | InputRequestContent | InputResponseContent | McpServerToolCallContent | McpServerToolResultContent | TextContent | TextReasoningContent | ToolApprovalRequestContent | ToolApprovalResponseContent | ToolCallContent | ToolResultContent | UriContent | UsageContent | WebSearchToolCallContent | WebSearchToolResultContent> | null;
+-    duration?: number | null;
+ };
+ 
+ export type ConversationMessageItemDto = {
+@@ -383,7 +382,6 @@ export type SendMessageDto = {
+     contents?: Array<AiContent | CodeInterpreterToolCallContent | CodeInterpreterToolResultContent | DataContent | ErrorContent | FunctionCallContent | FunctionResultContent | HostedFileContent | HostedVectorStoreContent | ImageGenerationToolCallContent | ImageGenerationToolResultContent | InputRequestContent | InputResponseContent | McpServerToolCallContent | McpServerToolResultContent | TextContent | TextReasoningContent | ToolApprovalRequestContent | ToolApprovalResponseContent | ToolCallContent | ToolResultContent | UriContent | UsageContent | WebSearchToolCallContent | WebSearchToolResultContent> | null;
+     modelProviderId?: string;
+     modelName?: string | null;
+-    regenerateMessageId?: string | null;
+ };
+ 
+ export type SendMessageResultDto = {
+@@ -391,6 +389,20 @@ export type SendMessageResultDto = {
+     messageId?: string;
+ };
+ 
++export type ConversationFileDto = {
++    id?: string;
++    createdAt?: string;
++    createdBy?: string;
++    updatedAt?: string;
++    updatedBy?: string;
++    conversationId?: string;
++    conversationMessageId?: string;
++    name?: string | null;
++    size?: string;
++    mimeType?: string | null;
++    storagePath?: string | null;
++};
++
+ export type SkillPackageUploadResultDto = {
+     directory?: string | null;
+ };
+@@ -678,10 +690,9 @@ export type ConversationDetailDtoWritable = {
+ };
+ 
+ export type ConversationMessageEventItemDtoWritable = {
+-    sequence?: number;
++    id?: string;
+     role?: string | null;
+     contents?: Array<AiContent | CodeInterpreterToolCallContentWritable | CodeInterpreterToolResultContentWritable | DataContent | ErrorContent | FunctionCallContent | FunctionResultContent | HostedFileContent | HostedVectorStoreContent | ImageGenerationToolCallContent | ImageGenerationToolResultContentWritable | InputRequestContentWritable | InputResponseContentWritable | McpServerToolCallContent | McpServerToolResultContentWritable | TextContent | TextReasoningContent | ToolApprovalRequestContentWritable | ToolApprovalResponseContentWritable | ToolCallContent | ToolResultContent | UriContent | UsageContent | WebSearchToolCallContent | WebSearchToolResultContentWritable> | null;
+-    duration?: number | null;
+ };
+ 
+ export type ConversationMessageItemDtoWritable = {
+@@ -715,7 +726,6 @@ export type SendMessageDtoWritable = {
+     contents?: Array<AiContent | CodeInterpreterToolCallContentWritable | CodeInterpreterToolResultContentWritable | DataContent | ErrorContent | FunctionCallContent | FunctionResultContent | HostedFileContent | HostedVectorStoreContent | ImageGenerationToolCallContent | ImageGenerationToolResultContentWritable | InputRequestContentWritable | InputResponseContentWritable | McpServerToolCallContent | McpServerToolResultContentWritable | TextContent | TextReasoningContent | ToolApprovalRequestContentWritable | ToolApprovalResponseContentWritable | ToolCallContent | ToolResultContent | UriContent | UsageContent | WebSearchToolCallContent | WebSearchToolResultContentWritable> | null;
+     modelProviderId?: string;
+     modelName?: string | null;
+-    regenerateMessageId?: string | null;
+ };
+ 
+ export type ToolApprovalRequestContentWritable = Omit<InputRequestContentWritable, '$type'> & {
+@@ -868,6 +878,26 @@ export type PostApiV1ConversationsByIdSendMessageResponses = {
+ 
+ export type PostApiV1ConversationsByIdSendMessageResponse = PostApiV1ConversationsByIdSendMessageResponses[keyof PostApiV1ConversationsByIdSendMessageResponses];
+ 
++export type PostApiV1ConversationsUploadConversationFileData = {
++    body?: {
++        files: Array<Blob | File>;
++    };
++    path?: never;
++    query?: {
++        conversationId?: string;
++    };
++    url: '/api/v1/Conversations/UploadConversationFile';
++};
++
++export type PostApiV1ConversationsUploadConversationFileResponses = {
++    /**
++     * OK
++     */
++    200: Array<ConversationFileDto>;
++};
++
++export type PostApiV1ConversationsUploadConversationFileResponse = PostApiV1ConversationsUploadConversationFileResponses[keyof PostApiV1ConversationsUploadConversationFileResponses];
++
+ export type GetApiV1ConversationsPagedListData = {
+     body?: never;
+     path?: never;
+diff --git a/Frontend/cike.os/src/components/conversations/AssistantMessage.vue b/Frontend/cike.os/src/components/conversations/AssistantMessage.vue
+index da4b922..9008153 100644
+--- a/Frontend/cike.os/src/components/conversations/AssistantMessage.vue
++++ b/Frontend/cike.os/src/components/conversations/AssistantMessage.vue
+@@ -1,12 +1,10 @@
+ <script setup lang="ts">
+ import { computed } from 'vue'
+-import { Copy, LoaderCircle, RefreshCw } from '@lucide/vue'
++import { Copy, LoaderCircle } from '@lucide/vue'
+ import { Button } from '@/components/ui/button'
+ import {
+   MESSAGE_STATUS,
+   assistantEvents,
+-  elapsedOf,
+-  formatDuration,
+   pendingApprovalCalls,
+   textOf,
+   toolCallsOf,
+@@ -17,15 +15,12 @@ import ToolCallItem from './ToolCallItem.vue'
+ const props = defineProps<{
+   /** 一条助手消息。它同时包含用户这一轮的输入，这里只显示助手这一侧的内容。 */
+   message: ChatMessage
+-  /** 是这条消息的最后一次处理结果，且已经结束：这时才允许重新生成。 */
+-  canRegenerate: boolean
+   /** 正在提交决定的工具调用 Id。 */
+   decidingCallId: string | null
+ }>()
+ 
+ const emit = defineEmits<{
+   (e: 'copy', text: string): void
+-  (e: 'regenerate'): void
+   (e: 'decide', callId: string, approved: boolean): void
+ }>()
+ 
+@@ -33,7 +28,6 @@ const emit = defineEmits<{
+ const events = computed(() => assistantEvents(props.message))
+ const text = computed(() => textOf(events.value.flatMap(event => event.contents ?? [])))
+ const toolCalls = computed(() => toolCallsOf(events.value))
+-const elapsed = computed(() => (props.message.status === MESSAGE_STATUS.Completed ? formatDuration(elapsedOf(events.value)) : ''))
+ const pendingIds = computed(() => new Set(pendingApprovalCalls(props.message).map(call => call.callId)))
+ 
+ const isBusy = computed(() => props.message.status === MESSAGE_STATUS.InProgress)
+@@ -70,18 +64,12 @@ const isThinking = computed(() => isBusy.value && !text.value && !props.message.
+       这次回复失败了{{ message.errorMessage ? `：${message.errorMessage}` : '。' }}
+     </p>
+     <p v-else-if="message.status === MESSAGE_STATUS.Cancelled" class="text-muted-foreground text-xs">已停止生成。</p>
+-    <p v-else-if="elapsed" class="text-muted-foreground text-xs">耗时 {{ elapsed }}</p>
+ 
+-    <!-- 失败或已停止的回复没有文字可复制，但可以重新生成 -->
+-    <div v-if="(message.status === MESSAGE_STATUS.Completed && text) || canRegenerate" class="flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+-      <Button v-if="message.status === MESSAGE_STATUS.Completed && text" variant="ghost" size="icon-xs" title="复制" @click="emit('copy', text)">
++    <div v-if="message.status === MESSAGE_STATUS.Completed && text" class="flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
++      <Button variant="ghost" size="icon-xs" title="复制" @click="emit('copy', text)">
+         <Copy />
+         <span class="sr-only">复制</span>
+       </Button>
+-      <Button v-if="canRegenerate" variant="ghost" size="icon-xs" title="重新生成" @click="emit('regenerate')">
+-        <RefreshCw />
+-        <span class="sr-only">重新生成</span>
+-      </Button>
+     </div>
+   </div>
+ </template>
+diff --git a/Frontend/cike.os/src/components/conversations/ChatComposer.vue b/Frontend/cike.os/src/components/conversations/ChatComposer.vue
+index 001117f..3547c66 100644
+--- a/Frontend/cike.os/src/components/conversations/ChatComposer.vue
++++ b/Frontend/cike.os/src/components/conversations/ChatComposer.vue
+@@ -1,17 +1,17 @@
+ <script setup lang="ts">
+ import { computed, ref, watch } from 'vue'
+-import { Paperclip, Square, X } from '@lucide/vue'
++import { LoaderCircle, Paperclip, Square, X } from '@lucide/vue'
+ import { toast } from 'vue-sonner'
+-import type { ModelOptionItemDto } from '@/api'
++import { type ModelOptionItemDto, postApiV1ConversationsUploadConversationFile } from '@/api'
+ import { Button } from '@/components/ui/button'
+ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+ import { Textarea } from '@/components/ui/textarea'
+ import {
+-  fileToComposerFile,
+   pickFiles,
+   validateComposer,
+   type ComposerFile,
+ } from '@/lib/conversation'
++import { getErrorMessage } from '@/lib/errors'
+ 
+ const props = defineProps<{
+   model: ModelOptionItemDto | null
+@@ -31,11 +31,12 @@ const emit = defineEmits<{
+ const text = ref('')
+ const files = ref<ComposerFile[]>([])
+ const showErrors = ref(false)
++const uploading = ref(false)
+ const fileInput = ref<HTMLInputElement | null>(null)
+ 
+ const errors = computed(() => (showErrors.value ? validateComposer({ text: text.value, files: files.value, model: model.value }) : {}))
+-// 有文字或有文件都能发送
+-const canSend = computed(() => !props.busy && (text.value.trim().length > 0 || files.value.length > 0))
++// 有文字或有文件都能发送（上传中不能发）
++const canSend = computed(() => !props.busy && !uploading.value && (text.value.trim().length > 0 || files.value.length > 0))
+ 
+ function modelKey(item: ModelOptionItemDto): string {
+   return `${item.modelProviderId ?? ''}|${item.modelName ?? ''}`
+@@ -84,8 +85,29 @@ async function onFilesPicked(event: Event) {
+   if (rejectedImages > 0) {
+     toast.warning(`所选的模型不支持图片，已忽略 ${rejectedImages} 个图片文件`)
+   }
+-
+-  files.value = [...files.value, ...(await Promise.all(accepted.map(item => fileToComposerFile(item.file, item.name))))]
++  if (accepted.length === 0) return
++
++  // 选完即上传：拿到会话文件 Id，发送时只带引用，不再把文件字节塞进请求体
++  uploading.value = true
++  try {
++    const { data, error } = await postApiV1ConversationsUploadConversationFile({
++      body: { files: accepted.map(item => item.file) },
++    })
++    if (error || !data) {
++      toast.error(await getErrorMessage(error))
++      return
++    }
++
++    const uploaded: ComposerFile[] = data.map(file => ({
++      name: file.name ?? '文件',
++      mediaType: file.mimeType ?? 'application/octet-stream',
++      fileId: String(file.id ?? ''),
++      storagePath: file.storagePath ?? '',
++    }))
++    files.value = [...files.value, ...uploaded]
++  } finally {
++    uploading.value = false
++  }
+ }
+ 
+ function removeFile(index: number) {
+@@ -121,10 +143,14 @@ function removeFile(index: number) {
+ 
+       <div class="flex items-center gap-2 p-2">
+         <input ref="fileInput" type="file" multiple class="hidden" @change="onFilesPicked" />
+-        <Button type="button" variant="ghost" size="icon-sm" title="添加文件" @click="fileInput?.click()">
++        <Button type="button" variant="ghost" size="icon-sm" title="添加文件" :disabled="uploading" @click="fileInput?.click()">
+           <Paperclip />
+           <span class="sr-only">添加文件</span>
+         </Button>
++        <span v-if="uploading" class="text-muted-foreground flex items-center gap-1 text-xs">
++          <LoaderCircle class="size-3.5 animate-spin" />
++          上传中…
++        </span>
+ 
+         <Select v-if="models.length > 0" v-model="modelValue">
+           <SelectTrigger size="sm" class="ml-auto w-auto max-w-64 gap-1 border-0 px-2 text-xs shadow-none" aria-label="模型">
+diff --git a/Frontend/cike.os/src/components/conversations/ToolCallItem.vue b/Frontend/cike.os/src/components/conversations/ToolCallItem.vue
+index bf87af6..ad91a09 100644
+--- a/Frontend/cike.os/src/components/conversations/ToolCallItem.vue
++++ b/Frontend/cike.os/src/components/conversations/ToolCallItem.vue
+@@ -2,7 +2,7 @@
+ import { computed, ref, watch } from 'vue'
+ import { ChevronRight, CircleCheck, CircleX, LoaderCircle } from '@lucide/vue'
+ import { Button } from '@/components/ui/button'
+-import { formatDuration, type ToolCallView } from '@/lib/conversation'
++import { type ToolCallView } from '@/lib/conversation'
+ 
+ const props = defineProps<{
+   call: ToolCallView
+@@ -30,8 +30,6 @@ const status = computed(() => {
+   return { label: '已完成', icon: CircleCheck, spinning: false }
+ })
+ 
+-const durationText = computed(() => (props.call.hasResult ? formatDuration(props.call.duration) : ''))
+-
+ const argumentsText = computed(() => JSON.stringify(props.call.arguments, null, 2))
+ const resultText = computed(() => {
+   const result = props.call.result
+@@ -52,7 +50,7 @@ const resultText = computed(() => {
+       <span class="min-w-0 flex-1 truncate" :title="call.name">{{ call.name }}</span>
+       <span class="text-muted-foreground flex shrink-0 items-center gap-1 text-xs">
+         <component :is="status.icon" :class="['size-3.5', status.spinning && 'animate-spin']" />
+-        {{ status.label }}<template v-if="durationText"> · {{ durationText }}</template>
++        {{ status.label }}
+       </span>
+     </button>
+ 
+diff --git a/Frontend/cike.os/src/lib/conversation.test.ts b/Frontend/cike.os/src/lib/conversation.test.ts
+index 8219e83..5417b8b 100644
+--- a/Frontend/cike.os/src/lib/conversation.test.ts
++++ b/Frontend/cike.os/src/lib/conversation.test.ts
+@@ -6,9 +6,7 @@ import {
+   assistantEvents,
+   chatMessageFromDto,
+   composerToSendDto,
+-  elapsedOf,
+   filesOf,
+-  formatDuration,
+   hasAssistantPart,
+   hasUserPart,
+   mergeEvent,
+@@ -27,28 +25,32 @@ import {
+ const visionModel: ModelOptionItemDto = { modelProviderId: '1', providerName: '智谱', modelName: 'glm-4v', supportsImages: true }
+ const textModel: ModelOptionItemDto = { modelProviderId: '1', providerName: '智谱', modelName: 'glm-4', supportsImages: false }
+ 
+-function event(sequence: number, role: string, contents: ConversationMessageEventItemDto['contents']): ConversationMessageEventItemDto {
+-  return { sequence, role, contents }
++function event(id: string, role: string, contents: ConversationMessageEventItemDto['contents']): ConversationMessageEventItemDto {
++  return { id, role, contents }
+ }
+ 
+ describe('内容解析', () => {
+-  it('文字与文件分别取自 text 与 uri 内容，文件名取附加属性', () => {
++  it('文字取自 text 内容，文件取自 hostedFile 引用、下载地址由存储路径拼出', () => {
+     const contents = [
+       { $type: 'text', text: '看看这个文件' } as const,
+-      { $type: 'uri', uri: '/files/0/a.png', mediaType: 'image/png', additionalProperties: { filename: '截图.png' } } as const,
++      { $type: 'hostedFile', fileId: '5', name: '截图.png', mediaType: 'image/png', additionalProperties: { storagePath: 'abc123' } } as const,
+     ]
+ 
+     expect(textOf(contents)).toBe('看看这个文件')
+     expect(filesOf(contents)).toEqual([
+-      { uri: '/files/0/a.png', mediaType: 'image/png', filename: '截图.png', isImage: true },
++      { uri: '/static_files/abc123', mediaType: 'image/png', filename: '截图.png', isImage: true },
+     ])
+   })
+ 
++  it('没有存储路径的文件引用不产生下载项', () => {
++    expect(filesOf([{ $type: 'hostedFile', fileId: '5', name: 'a.png', mediaType: 'image/png' } as const])).toEqual([])
++  })
++
+   it('工具调用与结果按调用 Id 配对，顺序按调用发生的先后', () => {
+     const events = [
+-      event(1, 'assistant', [{ $type: 'functionCall', callId: 'c1', name: 'search', arguments: { q: 'a' } }]),
+-      event(2, 'tool', [{ $type: 'functionResult', callId: 'c1', result: 'ok' }]),
+-      event(3, 'assistant', [{ $type: 'functionCall', callId: 'c2', name: 'search', arguments: { q: 'b' } }]),
++      event('1', 'assistant', [{ $type: 'functionCall', callId: 'c1', name: 'search', arguments: { q: 'a' } }]),
++      event('2', 'tool', [{ $type: 'functionResult', callId: 'c1', result: 'ok' }]),
++      event('3', 'assistant', [{ $type: 'functionCall', callId: 'c2', name: 'search', arguments: { q: 'b' } }]),
+     ]
+ 
+     expect(toolCallsOf(events)).toEqual([
+@@ -57,37 +59,14 @@ describe('内容解析', () => {
+     ])
+   })
+ 
+-  it('工具结果带来的耗时随调用配对；没有耗时的调用不带这个字段', () => {
+-    const events = [
+-      event(1, 'assistant', [{ $type: 'functionCall', callId: 'c1', name: 'search', arguments: {} }]),
+-      { ...event(2, 'tool', [{ $type: 'functionResult', callId: 'c1', result: 'ok' }]), duration: 820 },
+-    ]
+-
+-    expect(toolCallsOf(events)[0].duration).toBe(820)
+-    expect(formatDuration(toolCallsOf(events)[0].duration)).toBe('820 毫秒')
+-  })
+-
+-  it('耗时不足一秒写毫秒，否则保留一位小数写秒；没有耗时不显示', () => {
+-    expect(formatDuration(undefined)).toBe('')
+-    expect(formatDuration(null)).toBe('')
+-    expect(formatDuration(0)).toBe('')
+-    expect(formatDuration(999)).toBe('999 毫秒')
+-    expect(formatDuration(1234)).toBe('1.2 秒')
+-  })
+-
+-  it('消息的耗时是各次模型与工具调用耗时之和，没有记录时为 null', () => {
+-    expect(elapsedOf([event(1, 'user', []), event(2, 'assistant', [])])).toBeNull()
+-    expect(elapsedOf([{ ...event(2, 'assistant', []), duration: 1500 }, { ...event(3, 'tool', []), duration: 500 }])).toBe(2000)
+-  })
+-
+   it('相对地址拼上接口根地址，完整地址原样返回', () => {
+-    expect(resolveFileUrl('/files/0/a.txt', 'https://api.example.com/')).toBe('https://api.example.com/files/0/a.txt')
++    expect(resolveFileUrl('/static_files/abc', 'https://api.example.com/')).toBe('https://api.example.com/static_files/abc')
+     expect(resolveFileUrl('https://cdn.example.com/a.txt', 'https://api.example.com')).toBe('https://cdn.example.com/a.txt')
+   })
+ })
+ 
+ describe('实时推送应用到消息', () => {
+-  const base = chatMessageFromDto({ id: '9', sequence: '1', status: MESSAGE_STATUS.InProgress, events: [event(1, 'user', [{ $type: 'text', text: '你好' }])] })
++  const base = chatMessageFromDto({ id: '9', status: MESSAGE_STATUS.InProgress, events: [event('1', 'user', [{ $type: 'text', text: '你好' }])] })
+ 
+   it('文字增量追加到正在生成的文字上', () => {
+     const next = applyStreamMessage(base, { event: 'update', data: '你' })
+@@ -101,18 +80,18 @@ describe('实时推送应用到消息', () => {
+     const streaming = applyStreamMessage(base, { event: 'update', data: '你好呀' })
+     const next = applyStreamMessage(streaming, {
+       event: 'event',
+-      data: JSON.stringify(event(2, 'assistant', [{ $type: 'text', text: '你好呀，很高兴见到你。' }])),
++      data: JSON.stringify(event('2', 'assistant', [{ $type: 'text', text: '你好呀，很高兴见到你。' }])),
+     })
+ 
+     expect(next.streaming).toBe('')
+-    expect(next.events.map(item => item.sequence)).toEqual([1, 2])
++    expect(next.events.map(item => item.id)).toEqual(['1', '2'])
+     expect(textOf(next.events[1]?.contents)).toBe('你好呀，很高兴见到你。')
+   })
+ 
+-  it('同一序号的事件只保留最新的一条；状态按名称转换', () => {
++  it('同一 Id 的事件只保留最新的一条；状态按名称转换', () => {
+     const replaced = applyStreamMessage(base, {
+       event: 'event',
+-      data: JSON.stringify(event(1, 'user', [{ $type: 'text', text: '改过了' }])),
++      data: JSON.stringify(event('1', 'user', [{ $type: 'text', text: '改过了' }])),
+     })
+ 
+     expect(replaced.events).toHaveLength(1)
+@@ -127,7 +106,7 @@ describe('实时推送应用到消息', () => {
+       status: MESSAGE_STATUS.WaitingApproval,
+       events: [
+         ...base.events,
+-        event(2, 'assistant', [{ $type: 'functionCall', callId: 'c1', name: 'search', arguments: {} }]),
++        event('2', 'assistant', [{ $type: 'functionCall', callId: 'c1', name: 'search', arguments: {} }]),
+       ],
+     }
+ 
+@@ -135,13 +114,13 @@ describe('实时推送应用到消息', () => {
+     expect(pendingApprovalCalls({ ...waiting, status: MESSAGE_STATUS.InProgress })).toEqual([])
+   })
+ 
+-  it('mergeEvent 保持按序号排序', () => {
+-    const merged = mergeEvent(
+-      [event(2, 'assistant', []), event(3, 'tool', [])],
+-      event(1, 'user', []),
+-    )
++  it('mergeEvent 按 Id 去重，新事件追加到末尾', () => {
++    const appended = mergeEvent([event('1', 'user', []), event('2', 'assistant', [])], event('3', 'tool', []))
++    expect(appended.map(item => item.id)).toEqual(['1', '2', '3'])
+ 
+-    expect(merged.map(item => item.sequence)).toEqual([1, 2, 3])
++    const replaced = mergeEvent([event('1', 'user', [{ $type: 'text', text: '旧' }])], event('1', 'user', [{ $type: 'text', text: '新' }]))
++    expect(replaced).toHaveLength(1)
++    expect(textOf(replaced[0]?.contents)).toBe('新')
+   })
+ 
+   it('一条消息同时包含用户输入与助手回复：用户部分只取 user 事件，助手部分取其余事件', () => {
+@@ -149,15 +128,15 @@ describe('实时推送应用到消息', () => {
+       ...base,
+       status: MESSAGE_STATUS.Completed,
+       events: [
+-        event(1, 'user', [{ $type: 'text', text: '你好' }]),
+-        event(2, 'assistant', [{ $type: 'text', text: '你好呀' }]),
++        event('1', 'user', [{ $type: 'text', text: '你好' }]),
++        event('2', 'assistant', [{ $type: 'text', text: '你好呀' }]),
+       ],
+     }
+ 
+     expect(hasUserPart(turn)).toBe(true)
+     expect(hasAssistantPart(turn)).toBe(true)
+     expect(textOf(userContents(turn))).toBe('你好')
+-    expect(assistantEvents(turn).map(item => item.sequence)).toEqual([2])
++    expect(assistantEvents(turn).map(item => item.id)).toEqual(['2'])
+   })
+ 
+   it('刚发出、还没有任何事件的消息：助手一侧要显示处理中；只有用户输入且已完成的消息不显示助手区域', () => {
+@@ -172,10 +151,10 @@ describe('实时推送应用到消息', () => {
+ 
+ describe('SSE 分帧', () => {
+   it('按空行切出完整的消息，多行 data 用换行拼接，没收全的部分留到下一次', () => {
+-    const first = parseSseChunk('event: event\r\ndata: {"sequence":1}\r\n\r\nevent: update\ndata: 第一行\ndata: 第二行\r\n\r\nevent: status\r\nda')
++    const first = parseSseChunk('event: event\r\ndata: {"id":"1"}\r\n\r\nevent: update\ndata: 第一行\ndata: 第二行\r\n\r\nevent: status\r\nda')
+ 
+     expect(first.messages).toEqual([
+-      { event: 'event', data: '{"sequence":1}' },
++      { event: 'event', data: '{"id":"1"}' },
+       { event: 'update', data: '第一行\n第二行' },
+     ])
+     expect(first.rest).toBe('event: status\nda')
+@@ -195,7 +174,7 @@ describe('输入区', () => {
+   })
+ 
+   it('模型不支持图片时不能带图片', () => {
+-    const files = [{ name: 'a.png', mediaType: 'image/png', base64: 'AA==' }]
++    const files = [{ name: 'a.png', mediaType: 'image/png', fileId: '5', storagePath: 'abc' }]
+     const state = { text: '看看', files, model: textModel }
+ 
+     expect(validateComposer(state)).toEqual({ files: '所选的模型不支持图片，请换一个模型或去掉图片' })
+@@ -212,25 +191,20 @@ describe('输入区', () => {
+     expect(pickFiles(picked, visionModel)).toEqual({ accepted: picked, rejectedImages: 0 })
+   })
+ 
+-  it('请求体：文字是 text，文件是 data URI，重新生成时带上被取代的消息 Id', () => {
+-    const dto = composerToSendDto(
+-      {
+-        text: ' 你好 ',
+-        files: [{ name: 'a.txt', mediaType: 'text/plain', base64: '5YaF5aW9' }],
+-        model: visionModel,
+-      },
+-      '77',
+-    )
++  it('请求体：文字是 text，文件是已上传文件的 hostedFile 引用（带存储路径）', () => {
++    const dto = composerToSendDto({
++      text: ' 你好 ',
++      files: [{ name: 'a.txt', mediaType: 'text/plain', fileId: '5', storagePath: 'abc123' }],
++      model: visionModel,
++    })
+ 
+     expect(dto).toEqual({
+       contents: [
+         { $type: 'text', text: '你好' },
+-        { $type: 'data', uri: 'data:text/plain;base64,5YaF5aW9', name: 'a.txt' },
++        { $type: 'hostedFile', fileId: '5', name: 'a.txt', mediaType: 'text/plain', additionalProperties: { storagePath: 'abc123' } },
+       ],
+       modelProviderId: '1',
+       modelName: 'glm-4v',
+-      regenerateMessageId: '77',
+     })
+-    expect(composerToSendDto({ text: '你好', files: [], model: visionModel }).regenerateMessageId).toBeUndefined()
+   })
+ })
+diff --git a/Frontend/cike.os/src/lib/conversation.ts b/Frontend/cike.os/src/lib/conversation.ts
+index 8e8f1ed..170d8a8 100644
+--- a/Frontend/cike.os/src/lib/conversation.ts
++++ b/Frontend/cike.os/src/lib/conversation.ts
+@@ -6,6 +6,7 @@ import type {
+   ErrorContent,
+   FunctionCallContent,
+   FunctionResultContent,
++  HostedFileContent,
+   MemoryEntryStatus,
+   MemoryType,
+   ModelOptionItemDto,
+@@ -81,6 +82,7 @@ export type EventContent =
+   | TextContent
+   | DataContent
+   | UriContent
++  | HostedFileContent
+   | FunctionCallContent
+   | FunctionResultContent
+   | ToolApprovalRequestContent
+@@ -110,8 +112,6 @@ export interface ToolCallView {
+   /** 工具结果；还没有结果时为 undefined。 */
+   result?: unknown
+   hasResult: boolean
+-  /** 这次工具调用的耗时（毫秒），随结果一起保存；还没有结果时没有。 */
+-  duration?: number | null
+ }
+ 
+ export function textOf(contents: RawContent[] | null | undefined): string {
+@@ -124,19 +124,21 @@ export function textOf(contents: RawContent[] | null | undefined): string {
+ 
+ export function filesOf(contents: RawContent[] | null | undefined): FileView[] {
+   return asKnownAll(contents)
+-    .filter(content => content.$type === 'uri')
++    .filter(content => content.$type === 'hostedFile')
+     .map(content => ({
+-      uri: content.uri ?? '',
++      uri: fileAccessUri(content.additionalProperties?.storagePath),
+       mediaType: content.mediaType ?? 'application/octet-stream',
+-      filename: filenameOf(content.additionalProperties),
++      filename: content.name || '文件',
+       isImage: (content.mediaType ?? '').startsWith('image/'),
+     }))
+     .filter(file => file.uri)
+ }
+ 
+-function filenameOf(properties: Record<string, unknown> | null | undefined): string {
+-  const name = properties?.filename
+-  return typeof name === 'string' && name ? name : '文件'
++/** 会话文件由后端以 /static_files/{存储路径} 静态提供；发送时把存储路径存在引用的附加属性里。 */
++export const FILE_ACCESS_PREFIX = '/static_files'
++
++export function fileAccessUri(storagePath: unknown): string {
++  return typeof storagePath === 'string' && storagePath ? `${FILE_ACCESS_PREFIX}/${storagePath}` : ''
+ }
+ 
+ /** 把一条消息的事件里的工具调用与结果按调用 Id 配对，按发生顺序排列。 */
+@@ -164,7 +166,6 @@ export function toolCallsOf(events: ConversationMessageEventItemDto[]): ToolCall
+         if (call) {
+           call.result = content.result
+           call.hasResult = true
+-          call.duration = event.duration
+         }
+       }
+     }
+@@ -173,22 +174,9 @@ export function toolCallsOf(events: ConversationMessageEventItemDto[]): ToolCall
+   return calls
+ }
+ 
+-/** 把毫秒写成给人看的耗时：不足一秒写毫秒，否则保留一位小数写秒；没有耗时时返回空串。 */
+-export function formatDuration(milliseconds?: number | null): string {
+-  if (typeof milliseconds !== 'number' || milliseconds <= 0) return ''
+-  return milliseconds < 1000 ? `${milliseconds} 毫秒` : `${(milliseconds / 1000).toFixed(1)} 秒`
+-}
+-
+-/** 一条消息里模型与工具各次调用的耗时合计（毫秒）；一次都没记到时为 null。 */
+-export function elapsedOf(events: ConversationMessageEventItemDto[]): number | null {
+-  const durations = events.map(event => event.duration).filter((duration): duration is number => typeof duration === 'number')
+-  return durations.length === 0 ? null : durations.reduce((sum, duration) => sum + duration, 0)
+-}
+-
+ /** 页面里的一条助手消息：已保存的事件加上正在生成的文字。 */
+ export interface ChatMessage {
+   id: string
+-  sequence: string
+   status: number
+   errorMessage: string | null
+   events: ConversationMessageEventItemDto[]
+@@ -199,21 +187,21 @@ export interface ChatMessage {
+ export function chatMessageFromDto(dto: ConversationMessageItemDto): ChatMessage {
+   return {
+     id: dto.id ?? '',
+-    sequence: dto.sequence ?? '',
+     status: dto.status ?? MESSAGE_STATUS.InProgress,
+     errorMessage: dto.errorMessage ?? null,
+-    events: [...(dto.events ?? [])].sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0)),
++    // 事件已由服务端按发生顺序排好，这里保持原顺序
++    events: [...(dto.events ?? [])],
+     streaming: '',
+   }
+ }
+ 
+-/** 合并一条实时推送过来的事件：同一序号只保留最新的一条。 */
++/** 合并一条实时推送过来的事件：同一 Id 只保留最新的一条，新事件追加到末尾。 */
+ export function mergeEvent(
+   events: ConversationMessageEventItemDto[],
+   incoming: ConversationMessageEventItemDto,
+ ): ConversationMessageEventItemDto[] {
+-  const rest = events.filter(event => event.sequence !== incoming.sequence)
+-  return [...rest, incoming].sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0))
++  const rest = events.filter(event => event.id !== incoming.id)
++  return [...rest, incoming]
+ }
+ 
+ /** 把一条实时推送应用到消息上，返回新的消息对象。 */
+@@ -242,7 +230,7 @@ function parseStreamEvent(json: string): ConversationMessageEventItemDto | null
+     const parsed: unknown = JSON.parse(json)
+     if (!parsed || typeof parsed !== 'object') return null
+     const record = parsed as Partial<ConversationMessageEventItemDto>
+-    return typeof record.sequence === 'number' ? record as ConversationMessageEventItemDto : null
++    return record.id != null ? record as ConversationMessageEventItemDto : null
+   } catch {
+     return null
+   }
+@@ -287,8 +275,10 @@ export function resolveFileUrl(uri: string, apiBaseUrl: string): string {
+ export interface ComposerFile {
+   name: string
+   mediaType: string
+-  /** 文件内容的 base64，不带 data URI 前缀。 */
+-  base64: string
++  /** 上传后拿到的会话文件 Id：发送时作为 HostedFileContent 的引用。 */
++  fileId: string
++  /** 存储相对路径：用于事后拼出下载地址。 */
++  storagePath: string
+ }
+ 
+ export interface ComposerState {
+@@ -323,44 +313,29 @@ export function pickFiles<T extends { mediaType: string }>(
+   return { accepted, rejectedImages }
+ }
+ 
+-export function dataUriOf(file: { mediaType: string; base64: string }): string {
+-  return `data:${file.mediaType || 'application/octet-stream'};base64,${file.base64}`
+-}
+-
+-/** 发送消息的请求体：文字是 TextContent，文件是 DataContent（内容放在 data URI 里）。 */
+-export function composerToSendDto(state: ComposerState, regenerateMessageId?: string | null): SendMessageDto {
++/** 发送消息的请求体：文字是 TextContent，文件是已上传文件的引用（HostedFileContent）。 */
++export function composerToSendDto(state: ComposerState): SendMessageDto {
+   const contents: NonNullable<SendMessageDto['contents']> = []
+   if (state.text.trim()) {
+     contents.push({ $type: 'text', text: state.text.trim() })
+   }
+   for (const file of state.files) {
+     contents.push({
+-      $type: 'data',
+-      uri: dataUriOf(file),
++      $type: 'hostedFile',
++      fileId: file.fileId,
+       name: file.name,
++      mediaType: file.mediaType,
++      // 存下存储路径，刷新后仍能从事件里拼出下载地址
++      additionalProperties: { storagePath: file.storagePath },
+     })
+   }
+   return {
+     contents,
+     modelProviderId: state.model?.modelProviderId ?? '',
+     modelName: state.model?.modelName ?? '',
+-    regenerateMessageId: regenerateMessageId ?? undefined,
+   }
+ }
+ 
+-/** 读一个文件为 base64（不带前缀）。 */
+-export function fileToComposerFile(file: Blob, name: string): Promise<ComposerFile> {
+-  return new Promise((resolve, reject) => {
+-    const reader = new FileReader()
+-    reader.onerror = () => reject(reader.error)
+-    reader.onload = () => {
+-      const result = typeof reader.result === 'string' ? reader.result : ''
+-      resolve({ name, mediaType: file.type || 'application/octet-stream', base64: result.split(',')[1] ?? '' })
+-    }
+-    reader.readAsDataURL(file)
+-  })
+-}
+-
+ export interface StreamMessage {
+   event: string
+   data: string
+diff --git a/Frontend/cike.os/src/pages/ConversationsPage.vue b/Frontend/cike.os/src/pages/ConversationsPage.vue
+index a6120ca..4c06ce4 100644
+--- a/Frontend/cike.os/src/pages/ConversationsPage.vue
++++ b/Frontend/cike.os/src/pages/ConversationsPage.vue
+@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
+ import { useRoute, useRouter } from 'vue-router'
+ import { Plus } from '@lucide/vue'
+ import { toast } from 'vue-sonner'
+-import type { ConversationDetailDto, ConversationItemDto, ModelOptionItemDto, SendMessageDto } from '@/api'
++import type { ConversationDetailDto, ConversationItemDto, ModelOptionItemDto } from '@/api'
+ import {
+   deleteApiV1ConversationsById,
+   getApiV1ConversationsById,
+@@ -26,7 +26,6 @@ import {
+   hasAssistantPart,
+   hasUserPart,
+   isMessageBusy,
+-  userContents,
+   type ChatMessage,
+   type ComposerFile,
+ } from '@/lib/conversation'
+@@ -161,43 +160,11 @@ async function send(text: string, files: ComposerFile[]) {
+     return
+   }
+ 
+-  messages.value.push({ id: data.messageId, sequence: '', status: MESSAGE_STATUS.InProgress, errorMessage: null, events: [], streaming: '' })
++  messages.value.push({ id: data.messageId, status: MESSAGE_STATUS.InProgress, errorMessage: null, events: [], streaming: '' })
+   follow(data.messageId)
+   loadConversations()
+ }
+ 
+-async function regenerate(message: ChatMessage) {
+-  if (!model.value) return
+-
+-  // 重新生成：把这条回复对应的用户输入原样再发一遍，旧的回复被新的取代。用户输入就在同一条消息里，找不到时再往前找
+-  const index = messages.value.indexOf(message)
+-  let userMessage: ChatMessage | undefined = message
+-  for (let i = index - 1; i >= 0 && !hasUserPart(userMessage); i--) {
+-    userMessage = messages.value[i]
+-  }
+-  if (!userMessage || !hasUserPart(userMessage)) return
+-
+-  const contents = userContents(userMessage)
+-  const dto: SendMessageDto = {
+-    contents,
+-    modelProviderId: model.value.modelProviderId ?? '',
+-    modelName: model.value.modelName ?? '',
+-    regenerateMessageId: message.id,
+-  }
+-
+-  sending.value = true
+-  const { data, error } = await postApiV1ConversationsByIdSendMessage({ path: { id: conversationId.value ?? '' }, body: dto })
+-  sending.value = false
+-  if (error || !data?.messageId) {
+-    toast.error(await getErrorMessage(error))
+-    return
+-  }
+-
+-  const placeholder: ChatMessage = { id: data.messageId, sequence: '', status: MESSAGE_STATUS.InProgress, errorMessage: null, events: [], streaming: '' }
+-  messages.value = messages.value.map(item => (item.id === message.id ? placeholder : item))
+-  follow(data.messageId)
+-}
+-
+ async function stop() {
+   const running = messages.value.find(message => message.status === MESSAGE_STATUS.InProgress)
+   if (!running) return
+@@ -340,15 +307,13 @@ watch(
+           <p v-else-if="!loading && messages.length === 0" class="text-muted-foreground text-sm">这个会话还没有消息</p>
+ 
+           <!-- 一条助手消息里既有用户这一轮的输入，也有助手的回复：分成上下两块显示 -->
+-          <div v-for="(message, index) in messages" :key="message.id" class="grid gap-3">
++          <div v-for="message in messages" :key="message.id" class="grid gap-3">
+             <UserMessage v-if="hasUserPart(message)" :message="message" @copy="copy" />
+             <AssistantMessage
+               v-if="hasAssistantPart(message)"
+               :message="message"
+-              :can-regenerate="index === messages.length - 1 && !busy"
+               :deciding-call-id="decidingCallId"
+               @copy="copy"
+-              @regenerate="regenerate(message)"
+               @decide="decide"
+             />
+           </div>

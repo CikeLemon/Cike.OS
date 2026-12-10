@@ -75,7 +75,7 @@ public class ConversationMessageEventConfiguration : IEntityTypeConfiguration<Co
             .HasColumnType("json")
             .IsRequired();
 
-        builder.HasIndex(x => new { x.ConversationMessageId, x.Sequence });
+        builder.HasIndex(x => new { x.ConversationMessageId, x.CreatedAt });
     }
 }
 

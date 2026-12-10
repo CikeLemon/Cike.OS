@@ -10,15 +10,6 @@ public sealed class RuntimeOptions
     /// <summary>平台系统提示，每一轮都放在最前面。</summary>
     public string SystemPrompt { get; set; } = "你是 Cike.OS 的助手，用中文回答。需要时调用可用的工具来获取信息或执行操作，并在回答中说明你做了什么。";
 
-    /// <summary>会话文件的存储根目录（物理路径），同时开放为 /files 静态访问。</summary>
-    public string FileStorageRoot { get; set; } = "conversation-files";
-
-    /// <summary>
-    /// 会话文件访问地址的根：消息里记的地址是「根 + /files/相对路径」。
-    /// 留空表示与站点同源（相对地址）；部署到公网后填站点对外地址，换成对象存储时改指向新的存储。
-    /// </summary>
-    public string FilePublicBaseUrl { get; set; } = string.Empty;
-
     /// <summary>图片交给模型的形式：传内容（开发环境）或传地址（生产环境，要求模型服务商能访问到地址）。</summary>
     public ImageDelivery ImageDelivery { get; set; } = ImageDelivery.DataContent;
 

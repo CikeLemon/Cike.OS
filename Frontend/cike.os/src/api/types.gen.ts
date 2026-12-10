@@ -74,10 +74,9 @@ export type ConversationItemDtoPagedResultDto = {
 };
 
 export type ConversationMessageEventItemDto = {
-    sequence?: number;
+    id?: string;
     role?: string | null;
     contents?: Array<AiContent | CodeInterpreterToolCallContent | CodeInterpreterToolResultContent | DataContent | ErrorContent | FunctionCallContent | FunctionResultContent | HostedFileContent | HostedVectorStoreContent | ImageGenerationToolCallContent | ImageGenerationToolResultContent | InputRequestContent | InputResponseContent | McpServerToolCallContent | McpServerToolResultContent | TextContent | TextReasoningContent | ToolApprovalRequestContent | ToolApprovalResponseContent | ToolCallContent | ToolResultContent | UriContent | UsageContent | WebSearchToolCallContent | WebSearchToolResultContent> | null;
-    duration?: number | null;
 };
 
 export type ConversationMessageItemDto = {
@@ -383,12 +382,25 @@ export type SendMessageDto = {
     contents?: Array<AiContent | CodeInterpreterToolCallContent | CodeInterpreterToolResultContent | DataContent | ErrorContent | FunctionCallContent | FunctionResultContent | HostedFileContent | HostedVectorStoreContent | ImageGenerationToolCallContent | ImageGenerationToolResultContent | InputRequestContent | InputResponseContent | McpServerToolCallContent | McpServerToolResultContent | TextContent | TextReasoningContent | ToolApprovalRequestContent | ToolApprovalResponseContent | ToolCallContent | ToolResultContent | UriContent | UsageContent | WebSearchToolCallContent | WebSearchToolResultContent> | null;
     modelProviderId?: string;
     modelName?: string | null;
-    regenerateMessageId?: string | null;
 };
 
 export type SendMessageResultDto = {
     conversationId?: string;
     messageId?: string;
+};
+
+export type ConversationFileDto = {
+    id?: string;
+    createdAt?: string;
+    createdBy?: string;
+    updatedAt?: string;
+    updatedBy?: string;
+    conversationId?: string;
+    conversationMessageId?: string;
+    name?: string | null;
+    size?: string;
+    mimeType?: string | null;
+    storagePath?: string | null;
 };
 
 export type SkillPackageUploadResultDto = {
@@ -678,10 +690,9 @@ export type ConversationDetailDtoWritable = {
 };
 
 export type ConversationMessageEventItemDtoWritable = {
-    sequence?: number;
+    id?: string;
     role?: string | null;
     contents?: Array<AiContent | CodeInterpreterToolCallContentWritable | CodeInterpreterToolResultContentWritable | DataContent | ErrorContent | FunctionCallContent | FunctionResultContent | HostedFileContent | HostedVectorStoreContent | ImageGenerationToolCallContent | ImageGenerationToolResultContentWritable | InputRequestContentWritable | InputResponseContentWritable | McpServerToolCallContent | McpServerToolResultContentWritable | TextContent | TextReasoningContent | ToolApprovalRequestContentWritable | ToolApprovalResponseContentWritable | ToolCallContent | ToolResultContent | UriContent | UsageContent | WebSearchToolCallContent | WebSearchToolResultContentWritable> | null;
-    duration?: number | null;
 };
 
 export type ConversationMessageItemDtoWritable = {
@@ -715,7 +726,6 @@ export type SendMessageDtoWritable = {
     contents?: Array<AiContent | CodeInterpreterToolCallContentWritable | CodeInterpreterToolResultContentWritable | DataContent | ErrorContent | FunctionCallContent | FunctionResultContent | HostedFileContent | HostedVectorStoreContent | ImageGenerationToolCallContent | ImageGenerationToolResultContentWritable | InputRequestContentWritable | InputResponseContentWritable | McpServerToolCallContent | McpServerToolResultContentWritable | TextContent | TextReasoningContent | ToolApprovalRequestContentWritable | ToolApprovalResponseContentWritable | ToolCallContent | ToolResultContent | UriContent | UsageContent | WebSearchToolCallContent | WebSearchToolResultContentWritable> | null;
     modelProviderId?: string;
     modelName?: string | null;
-    regenerateMessageId?: string | null;
 };
 
 export type ToolApprovalRequestContentWritable = Omit<InputRequestContentWritable, '$type'> & {
@@ -867,6 +877,26 @@ export type PostApiV1ConversationsByIdSendMessageResponses = {
 };
 
 export type PostApiV1ConversationsByIdSendMessageResponse = PostApiV1ConversationsByIdSendMessageResponses[keyof PostApiV1ConversationsByIdSendMessageResponses];
+
+export type PostApiV1ConversationsUploadConversationFileData = {
+    body?: {
+        files: Array<Blob | File>;
+    };
+    path?: never;
+    query?: {
+        conversationId?: string;
+    };
+    url: '/api/v1/Conversations/UploadConversationFile';
+};
+
+export type PostApiV1ConversationsUploadConversationFileResponses = {
+    /**
+     * OK
+     */
+    200: Array<ConversationFileDto>;
+};
+
+export type PostApiV1ConversationsUploadConversationFileResponse = PostApiV1ConversationsUploadConversationFileResponses[keyof PostApiV1ConversationsUploadConversationFileResponses];
 
 export type GetApiV1ConversationsPagedListData = {
     body?: never;
