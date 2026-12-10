@@ -1,27 +1,28 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { LoaderCircle, Paperclip, Square, X } from '@lucide/vue'
 import { toast } from 'vue-sonner'
-import { type ModelOptionItemDto, postApiV1ConversationsUploadConversationFile } from '@/api'
+import { type ModelProviderOptionItemDto, postApiV1ConversationsUploadConversationFile } from '@/api'
 import { Button } from '@/components/ui/button'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import {
   pickFiles,
   validateComposer,
   type ComposerFile,
 } from '@/lib/conversation'
+import { type SelectedModel } from '@/lib/model-selector'
 import { getErrorMessage } from '@/lib/errors'
+import ModelSelector from '@/components/conversations/ModelSelector.vue'
 
 const props = defineProps<{
-  model: ModelOptionItemDto | null
-  models: ModelOptionItemDto[]
+  model: SelectedModel | null
+  options: ModelProviderOptionItemDto[]
   /** 当前会话里有一条消息正在处理：输入框照常可填，但发送按钮变成「停止」。 */
   busy: boolean
   placeholder?: string
 }>()
 
-const model = defineModel<ModelOptionItemDto | null>('model', { default: null })
+const model = defineModel<SelectedModel | null>('model', { default: null })
 
 const emit = defineEmits<{
   (e: 'send', text: string, files: ComposerFile[]): void
@@ -37,26 +38,6 @@ const fileInput = ref<HTMLInputElement | null>(null)
 const errors = computed(() => (showErrors.value ? validateComposer({ text: text.value, files: files.value, model: model.value }) : {}))
 // 有文字或有文件都能发送（上传中不能发）
 const canSend = computed(() => !props.busy && !uploading.value && (text.value.trim().length > 0 || files.value.length > 0))
-
-function modelKey(item: ModelOptionItemDto): string {
-  return `${item.modelProviderId ?? ''}|${item.modelName ?? ''}`
-}
-
-const modelValue = computed({
-  get: () => (model.value ? modelKey(model.value) : ''),
-  set: (value: string) => {
-    model.value = props.models.find(item => modelKey(item) === value) ?? null
-  },
-})
-
-// 进入页面时默认选中第一个模型
-watch(
-  () => props.models,
-  (items) => {
-    if (!model.value && items.length > 0) model.value = items[0] ?? null
-  },
-  { immediate: true },
-)
 
 function submit() {
   if (props.busy) return
@@ -152,23 +133,14 @@ function removeFile(index: number) {
           上传中…
         </span>
 
-        <Select v-if="models.length > 0" v-model="modelValue">
-          <SelectTrigger size="sm" class="ml-auto w-auto max-w-64 gap-1 border-0 px-2 text-xs shadow-none" aria-label="模型">
-            <SelectValue placeholder="选择模型" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem v-for="item in models" :key="modelKey(item)" :value="modelKey(item)">
-              {{ item.providerName }} / {{ item.modelName }}
-            </SelectItem>
-          </SelectContent>
-        </Select>
+        <ModelSelector v-if="options.length > 0" v-model="model" :options="options" />
         <span v-else class="text-muted-foreground ml-auto px-2 text-xs">还没有可用的模型，请先到「模型提供方」里添加</span>
 
         <Button v-if="busy" type="button" variant="outline" size="sm" @click="emit('stop')">
           <Square />
           停止
         </Button>
-        <Button v-else type="button" size="sm" :disabled="!canSend || models.length === 0" @click="submit">
+        <Button v-else type="button" size="sm" :disabled="!canSend || options.length === 0" @click="submit">
           发送
         </Button>
       </div>

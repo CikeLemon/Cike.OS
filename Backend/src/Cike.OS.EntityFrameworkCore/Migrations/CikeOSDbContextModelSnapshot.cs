@@ -48,9 +48,6 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("IsDeleted");
 
-                    b.Property<long>("LastMessageSequence")
-                        .HasColumnType("bigint");
-
                     b.Property<string>("Summary")
                         .HasColumnType("longtext");
 

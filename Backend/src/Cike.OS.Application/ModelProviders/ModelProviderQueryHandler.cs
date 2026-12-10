@@ -49,13 +49,12 @@ public class ModelProviderQueryHandler(
         using (modelProviders.BeginAsNoTracking())
         {
             var providers = await modelProviders.ToListAsync(modelProviders.WithDetails(x => x.Models), ct);
-            query.Result = providers.SelectMany(provider => provider.Models, (provider, model) => new ModelOptionItemDto
-            {
-                ModelProviderId = provider.Id,
-                ProviderName = provider.Name,
-                ModelName = model.Name,
-                SupportsImages = model.SupportsImages,
-            }).ToList();
+            query.Result = providers
+                .Where(x => x.Models.Count > 0)
+                .OrderBy(x => x.Id)
+                .Select(x => new { x.Id, x.Name, x.Protocol, Models = x.Models.OrderBy(m => m.Id).ToList() })
+                .ToList()
+                .Adapt<List<ModelProviderOptionItemDto>>();
         }
     }
 }

@@ -58,6 +58,20 @@ export type ConversationDetailDto = {
     messages?: Array<ConversationMessageItemDto> | null;
 };
 
+export type ConversationFileDto = {
+    id?: string;
+    createdAt?: string;
+    createdBy?: string;
+    updatedAt?: string;
+    updatedBy?: string;
+    conversationId?: string;
+    conversationMessageId?: string;
+    name?: string | null;
+    size?: string;
+    mimeType?: string | null;
+    storagePath?: string | null;
+};
+
 export type ConversationItemDto = {
     id?: string;
     createdAt?: string;
@@ -315,9 +329,7 @@ export type ModelItemDto = {
 };
 
 export type ModelOptionItemDto = {
-    modelProviderId?: string;
-    providerName?: string | null;
-    modelName?: string | null;
+    name?: string | null;
     supportsImages?: boolean;
 };
 
@@ -350,6 +362,13 @@ export type ModelProviderItemDto = {
 export type ModelProviderItemDtoPagedResultDto = {
     total?: string;
     items?: Array<ModelProviderItemDto> | null;
+};
+
+export type ModelProviderOptionItemDto = {
+    id?: string;
+    name?: string | null;
+    protocol?: ModelProviderProtocol;
+    models?: Array<ModelOptionItemDto> | null;
 };
 
 /**
@@ -387,20 +406,6 @@ export type SendMessageDto = {
 export type SendMessageResultDto = {
     conversationId?: string;
     messageId?: string;
-};
-
-export type ConversationFileDto = {
-    id?: string;
-    createdAt?: string;
-    createdBy?: string;
-    updatedAt?: string;
-    updatedBy?: string;
-    conversationId?: string;
-    conversationMessageId?: string;
-    name?: string | null;
-    size?: string;
-    mimeType?: string | null;
-    storagePath?: string | null;
 };
 
 export type SkillPackageUploadResultDto = {
@@ -753,6 +758,20 @@ export type AiContentWritable = {
     } | null;
 };
 
+export type PostApiV1CacheRefreshData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/Cache/Refresh';
+};
+
+export type PostApiV1CacheRefreshResponses = {
+    /**
+     * OK
+     */
+    200: unknown;
+};
+
 export type GetData = {
     body?: never;
     path?: never;
@@ -887,6 +906,13 @@ export type PostApiV1ConversationsUploadConversationFileData = {
         conversationId?: string;
     };
     url: '/api/v1/Conversations/UploadConversationFile';
+};
+
+export type PostApiV1ConversationsUploadConversationFileErrors = {
+    /**
+     * Bad Request
+     */
+    400: unknown;
 };
 
 export type PostApiV1ConversationsUploadConversationFileResponses = {
@@ -1154,7 +1180,7 @@ export type GetApiV1ModelProvidersModelOptionListResponses = {
     /**
      * OK
      */
-    200: Array<ModelOptionItemDto>;
+    200: Array<ModelProviderOptionItemDto>;
 };
 
 export type GetApiV1ModelProvidersModelOptionListResponse = GetApiV1ModelProvidersModelOptionListResponses[keyof GetApiV1ModelProvidersModelOptionListResponses];

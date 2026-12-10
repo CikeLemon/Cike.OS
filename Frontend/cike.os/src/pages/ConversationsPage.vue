@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Plus } from '@lucide/vue'
 import { toast } from 'vue-sonner'
-import type { ConversationDetailDto, ConversationItemDto, ModelOptionItemDto } from '@/api'
+import type { ConversationDetailDto, ConversationItemDto, ModelProviderOptionItemDto } from '@/api'
 import {
   deleteApiV1ConversationsById,
   getApiV1ConversationsById,
@@ -29,6 +29,7 @@ import {
   type ChatMessage,
   type ComposerFile,
 } from '@/lib/conversation'
+import { resolveSelection, type SelectedModel } from '@/lib/model-selector'
 import { getErrorMessage } from '@/lib/errors'
 import AssistantMessage from '@/components/conversations/AssistantMessage.vue'
 import ChatComposer from '@/components/conversations/ChatComposer.vue'
@@ -47,8 +48,8 @@ const conversation = ref<ConversationDetailDto | null>(null)
 const messages = ref<ChatMessage[]>([])
 const loading = ref(false)
 const sending = ref(false)
-const models = ref<ModelOptionItemDto[]>([])
-const model = ref<ModelOptionItemDto | null>(null)
+const modelOptions = ref<ModelProviderOptionItemDto[]>([])
+const model = ref<SelectedModel | null>(null)
 const decidingCallId = ref<string | null>(null)
 const scroller = ref<HTMLElement | null>(null)
 
@@ -89,7 +90,9 @@ async function loadModels() {
     return
   }
 
-  models.value = data ?? []
+  modelOptions.value = data ?? []
+  // 选项刷新后若选中模型已不存在，清空选择
+  model.value = resolveSelection(modelOptions.value, model.value)
 }
 
 async function loadConversation(id: string) {
@@ -323,7 +326,7 @@ watch(
       <div v-else class="flex min-h-0 flex-1 flex-col items-center justify-center gap-6 px-4">
         <h2 class="text-2xl font-semibold">有什么可以帮你？</h2>
         <div class="w-full max-w-3xl">
-          <ChatComposer v-model:model="model" :models="models" :busy="false" @send="send" />
+          <ChatComposer v-model:model="model" :options="modelOptions" :busy="false" @send="send" />
         </div>
       </div>
 
@@ -331,7 +334,7 @@ watch(
         <div class="mx-auto max-w-3xl">
           <ChatComposer
             v-model:model="model"
-            :models="models"
+            :options="modelOptions"
             :busy="busy"
             :placeholder="busy ? '上一条回复处理中，可以先写好内容' : undefined"
             @send="send"

@@ -9,13 +9,13 @@ import type {
   HostedFileContent,
   MemoryEntryStatus,
   MemoryType,
-  ModelOptionItemDto,
   SendMessageDto,
   TextContent,
   ToolApprovalRequestContent,
   ToolApprovalResponseContent,
   UriContent,
 } from '@/api'
+import type { SelectedModel } from './model-selector'
 
 /** 助手消息的状态，与后端 ConversationMessageStatus 对齐。 */
 export const MESSAGE_STATUS = {
@@ -284,7 +284,7 @@ export interface ComposerFile {
 export interface ComposerState {
   text: string
   files: ComposerFile[]
-  model: ModelOptionItemDto | null
+  model: SelectedModel | null
 }
 
 export function validateComposer(state: ComposerState): Record<string, string> {
@@ -299,7 +299,7 @@ export function validateComposer(state: ComposerState): Record<string, string> {
 /** 用户选了文件：按当前模型能不能看图来分流，不支持的图片直接拒收。 */
 export function pickFiles<T extends { mediaType: string }>(
   picked: T[],
-  model: ModelOptionItemDto | null,
+  model: SelectedModel | null,
 ): { accepted: T[]; rejectedImages: number } {
   const accepted: T[] = []
   let rejectedImages = 0

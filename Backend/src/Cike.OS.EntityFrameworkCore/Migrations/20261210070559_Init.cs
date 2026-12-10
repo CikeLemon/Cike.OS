@@ -6,24 +6,13 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Cike.OS.EntityFrameworkCore.Migrations
 {
     /// <inheritdoc />
-    public partial class ConversationRuntimeAndMemory : Migration
+    public partial class Init : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.AddColumn<bool>(
-                name: "RequiresApproval",
-                table: "Tools",
-                type: "tinyint(1)",
-                nullable: false,
-                defaultValue: false);
-
-            migrationBuilder.AddColumn<bool>(
-                name: "SupportsImages",
-                table: "Models",
-                type: "tinyint(1)",
-                nullable: false,
-                defaultValue: false);
+            migrationBuilder.AlterDatabase()
+                .Annotation("MySql:CharSet", "utf8mb4");
 
             migrationBuilder.CreateTable(
                 name: "ConversationFiles",
@@ -61,7 +50,7 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
                     Id = table.Column<long>(type: "bigint", nullable: false),
                     TenantId = table.Column<long>(type: "bigint", nullable: false),
                     ConversationId = table.Column<long>(type: "bigint", nullable: false),
-                    Sequence = table.Column<long>(type: "bigint", nullable: false),
+                    Sequence = table.Column<long>(type: "bigint", nullable: false, defaultValueSql: "0"),
                     Status = table.Column<int>(type: "int", nullable: false),
                     ErrorMessage = table.Column<string>(type: "varchar(1024)", maxLength: 1024, nullable: true)
                         .Annotation("MySql:CharSet", "utf8mb4"),
@@ -69,6 +58,7 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
                     ModelName = table.Column<string>(type: "varchar(128)", maxLength: 128, nullable: false)
                         .Annotation("MySql:CharSet", "utf8mb4"),
                     SupersededByMessageId = table.Column<long>(type: "bigint", nullable: true),
+                    CompletedAt = table.Column<DateTime>(type: "datetime(6)", nullable: false, defaultValueSql: "'1970-01-01 00:00:00'"),
                     CreatedAt = table.Column<DateTime>(type: "datetime(6)", nullable: false, comment: "CreatedAt"),
                     CreatedBy = table.Column<long>(type: "bigint", nullable: false, comment: "CreatedBy"),
                     UpdatedAt = table.Column<DateTime>(type: "datetime(6)", nullable: false),
@@ -89,8 +79,6 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
                 {
                     Id = table.Column<long>(type: "bigint", nullable: false),
                     TenantId = table.Column<long>(type: "bigint", nullable: false),
-                    UserId = table.Column<string>(type: "varchar(64)", maxLength: 64, nullable: false)
-                        .Annotation("MySql:CharSet", "utf8mb4"),
                     Title = table.Column<string>(type: "varchar(256)", maxLength: 256, nullable: false)
                         .Annotation("MySql:CharSet", "utf8mb4"),
                     Summary = table.Column<string>(type: "longtext", nullable: true)
@@ -142,18 +130,156 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
                 .Annotation("MySql:CharSet", "utf8mb4");
 
             migrationBuilder.CreateTable(
+                name: "ModelProviders",
+                columns: table => new
+                {
+                    Id = table.Column<long>(type: "bigint", nullable: false),
+                    TenantId = table.Column<long>(type: "bigint", nullable: false),
+                    Name = table.Column<string>(type: "varchar(64)", maxLength: 64, nullable: false)
+                        .Annotation("MySql:CharSet", "utf8mb4"),
+                    Protocol = table.Column<int>(type: "int", nullable: false),
+                    BaseUrl = table.Column<string>(type: "varchar(512)", maxLength: 512, nullable: false)
+                        .Annotation("MySql:CharSet", "utf8mb4"),
+                    ApiKey = table.Column<string>(type: "varchar(256)", maxLength: 256, nullable: false)
+                        .Annotation("MySql:CharSet", "utf8mb4"),
+                    Setting = table.Column<string>(type: "json", nullable: false)
+                        .Annotation("MySql:CharSet", "utf8mb4"),
+                    CreatedAt = table.Column<DateTime>(type: "datetime(6)", nullable: false, comment: "CreatedAt"),
+                    CreatedBy = table.Column<long>(type: "bigint", nullable: false, comment: "CreatedBy"),
+                    UpdatedAt = table.Column<DateTime>(type: "datetime(6)", nullable: false),
+                    UpdatedBy = table.Column<long>(type: "bigint", nullable: false, comment: "UpdatedBy"),
+                    IsDeleted = table.Column<bool>(type: "tinyint(1)", nullable: false),
+                    ConcurrencyStamp = table.Column<string>(type: "varchar(40)", maxLength: 40, nullable: false)
+                        .Annotation("MySql:CharSet", "utf8mb4")
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_ModelProviders", x => x.Id);
+                })
+                .Annotation("MySql:CharSet", "utf8mb4");
+
+            migrationBuilder.CreateTable(
+                name: "ToolPackages",
+                columns: table => new
+                {
+                    Id = table.Column<long>(type: "bigint", nullable: false),
+                    TenantId = table.Column<long>(type: "bigint", nullable: false),
+                    Code = table.Column<string>(type: "varchar(64)", maxLength: 64, nullable: false)
+                        .Annotation("MySql:CharSet", "utf8mb4"),
+                    Name = table.Column<string>(type: "varchar(64)", maxLength: 64, nullable: false)
+                        .Annotation("MySql:CharSet", "utf8mb4"),
+                    Description = table.Column<string>(type: "varchar(512)", maxLength: 512, nullable: false)
+                        .Annotation("MySql:CharSet", "utf8mb4"),
+                    Icon = table.Column<string>(type: "varchar(64)", maxLength: 64, nullable: false)
+                        .Annotation("MySql:CharSet", "utf8mb4"),
+                    CreatedAt = table.Column<DateTime>(type: "datetime(6)", nullable: false, comment: "CreatedAt"),
+                    CreatedBy = table.Column<long>(type: "bigint", nullable: false, comment: "CreatedBy"),
+                    UpdatedAt = table.Column<DateTime>(type: "datetime(6)", nullable: false),
+                    UpdatedBy = table.Column<long>(type: "bigint", nullable: false, comment: "UpdatedBy"),
+                    IsDeleted = table.Column<bool>(type: "tinyint(1)", nullable: false),
+                    ConcurrencyStamp = table.Column<string>(type: "varchar(40)", maxLength: 40, nullable: false)
+                        .Annotation("MySql:CharSet", "utf8mb4")
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_ToolPackages", x => x.Id);
+                })
+                .Annotation("MySql:CharSet", "utf8mb4");
+
+            migrationBuilder.CreateTable(
+                name: "Tools",
+                columns: table => new
+                {
+                    Id = table.Column<long>(type: "bigint", nullable: false),
+                    TenantId = table.Column<long>(type: "bigint", nullable: false),
+                    Code = table.Column<string>(type: "varchar(64)", maxLength: 64, nullable: false)
+                        .Annotation("MySql:CharSet", "utf8mb4"),
+                    Name = table.Column<string>(type: "varchar(64)", maxLength: 64, nullable: false)
+                        .Annotation("MySql:CharSet", "utf8mb4"),
+                    Description = table.Column<string>(type: "varchar(512)", maxLength: 512, nullable: false)
+                        .Annotation("MySql:CharSet", "utf8mb4"),
+                    Type = table.Column<int>(type: "int", nullable: false),
+                    ToolPackageId = table.Column<long>(type: "bigint", nullable: false),
+                    Parameters = table.Column<string>(type: "json", nullable: false)
+                        .Annotation("MySql:CharSet", "utf8mb4"),
+                    Setting = table.Column<string>(type: "json", nullable: false)
+                        .Annotation("MySql:CharSet", "utf8mb4"),
+                    RequiresApproval = table.Column<bool>(type: "tinyint(1)", nullable: false),
+                    CreatedAt = table.Column<DateTime>(type: "datetime(6)", nullable: false, comment: "CreatedAt"),
+                    CreatedBy = table.Column<long>(type: "bigint", nullable: false, comment: "CreatedBy"),
+                    UpdatedAt = table.Column<DateTime>(type: "datetime(6)", nullable: false),
+                    UpdatedBy = table.Column<long>(type: "bigint", nullable: false, comment: "UpdatedBy"),
+                    IsDeleted = table.Column<bool>(type: "tinyint(1)", nullable: false),
+                    ConcurrencyStamp = table.Column<string>(type: "varchar(40)", maxLength: 40, nullable: false)
+                        .Annotation("MySql:CharSet", "utf8mb4")
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_Tools", x => x.Id);
+                })
+                .Annotation("MySql:CharSet", "utf8mb4");
+
+            migrationBuilder.CreateTable(
+                name: "UserToolPackages",
+                columns: table => new
+                {
+                    Id = table.Column<long>(type: "bigint", nullable: false),
+                    TenantId = table.Column<long>(type: "bigint", nullable: false),
+                    UserId = table.Column<string>(type: "varchar(64)", maxLength: 64, nullable: false)
+                        .Annotation("MySql:CharSet", "utf8mb4"),
+                    ToolPackageId = table.Column<long>(type: "bigint", nullable: false),
+                    CreatedAt = table.Column<DateTime>(type: "datetime(6)", nullable: false, comment: "CreatedAt"),
+                    CreatedBy = table.Column<long>(type: "bigint", nullable: false, comment: "CreatedBy"),
+                    UpdatedAt = table.Column<DateTime>(type: "datetime(6)", nullable: false),
+                    UpdatedBy = table.Column<long>(type: "bigint", nullable: false, comment: "UpdatedBy"),
+                    IsDeleted = table.Column<bool>(type: "tinyint(1)", nullable: false),
+                    ConcurrencyStamp = table.Column<string>(type: "varchar(40)", maxLength: 40, nullable: false)
+                        .Annotation("MySql:CharSet", "utf8mb4")
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_UserToolPackages", x => x.Id);
+                })
+                .Annotation("MySql:CharSet", "utf8mb4");
+
+            migrationBuilder.CreateTable(
+                name: "UserTools",
+                columns: table => new
+                {
+                    Id = table.Column<long>(type: "bigint", nullable: false),
+                    TenantId = table.Column<long>(type: "bigint", nullable: false),
+                    UserId = table.Column<string>(type: "varchar(64)", maxLength: 64, nullable: false)
+                        .Annotation("MySql:CharSet", "utf8mb4"),
+                    UserToolPackageId = table.Column<long>(type: "bigint", nullable: false),
+                    ToolId = table.Column<long>(type: "bigint", nullable: false),
+                    Enabled = table.Column<bool>(type: "tinyint(1)", nullable: false),
+                    Values = table.Column<string>(type: "json", nullable: false)
+                        .Annotation("MySql:CharSet", "utf8mb4"),
+                    CreatedAt = table.Column<DateTime>(type: "datetime(6)", nullable: false, comment: "CreatedAt"),
+                    CreatedBy = table.Column<long>(type: "bigint", nullable: false, comment: "CreatedBy"),
+                    UpdatedAt = table.Column<DateTime>(type: "datetime(6)", nullable: false),
+                    UpdatedBy = table.Column<long>(type: "bigint", nullable: false, comment: "UpdatedBy"),
+                    IsDeleted = table.Column<bool>(type: "tinyint(1)", nullable: false),
+                    ConcurrencyStamp = table.Column<string>(type: "varchar(40)", maxLength: 40, nullable: false)
+                        .Annotation("MySql:CharSet", "utf8mb4")
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_UserTools", x => x.Id);
+                })
+                .Annotation("MySql:CharSet", "utf8mb4");
+
+            migrationBuilder.CreateTable(
                 name: "ConversationMessageEvents",
                 columns: table => new
                 {
                     Id = table.Column<long>(type: "bigint", nullable: false),
                     TenantId = table.Column<long>(type: "bigint", nullable: false),
                     ConversationMessageId = table.Column<long>(type: "bigint", nullable: false),
-                    Sequence = table.Column<int>(type: "int", nullable: false),
                     Role = table.Column<string>(type: "varchar(32)", maxLength: 32, nullable: false)
                         .Annotation("MySql:CharSet", "utf8mb4"),
                     Contents = table.Column<string>(type: "json", nullable: false)
                         .Annotation("MySql:CharSet", "utf8mb4"),
-                    Duration = table.Column<int>(type: "int", nullable: true),
                     CreatedAt = table.Column<DateTime>(type: "datetime(6)", nullable: false, comment: "CreatedAt"),
                     CreatedBy = table.Column<long>(type: "bigint", nullable: false, comment: "CreatedBy"),
                     UpdatedAt = table.Column<DateTime>(type: "datetime(6)", nullable: false),
@@ -231,6 +357,36 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
                 })
                 .Annotation("MySql:CharSet", "utf8mb4");
 
+            migrationBuilder.CreateTable(
+                name: "Models",
+                columns: table => new
+                {
+                    Id = table.Column<long>(type: "bigint", nullable: false),
+                    TenantId = table.Column<long>(type: "bigint", nullable: false),
+                    ModelProviderId = table.Column<long>(type: "bigint", nullable: false),
+                    Name = table.Column<string>(type: "varchar(128)", maxLength: 128, nullable: false)
+                        .Annotation("MySql:CharSet", "utf8mb4"),
+                    Description = table.Column<string>(type: "varchar(512)", maxLength: 512, nullable: false)
+                        .Annotation("MySql:CharSet", "utf8mb4"),
+                    SupportsImages = table.Column<bool>(type: "tinyint(1)", nullable: false),
+                    CreatedAt = table.Column<DateTime>(type: "datetime(6)", nullable: false, comment: "CreatedAt"),
+                    CreatedBy = table.Column<long>(type: "bigint", nullable: false, comment: "CreatedBy"),
+                    UpdatedAt = table.Column<DateTime>(type: "datetime(6)", nullable: false),
+                    UpdatedBy = table.Column<long>(type: "bigint", nullable: false, comment: "UpdatedBy"),
+                    IsDeleted = table.Column<bool>(type: "tinyint(1)", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_Models", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_Models_ModelProviders_ModelProviderId",
+                        column: x => x.ModelProviderId,
+                        principalTable: "ModelProviders",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                })
+                .Annotation("MySql:CharSet", "utf8mb4");
+
             migrationBuilder.CreateIndex(
                 name: "IX_ConversationFiles_ConversationMessageId",
                 table: "ConversationFiles",
@@ -287,9 +443,9 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
                 column: "UpdatedBy");
 
             migrationBuilder.CreateIndex(
-                name: "IX_ConversationMessageEvents_ConversationMessageId_Sequence",
+                name: "IX_ConversationMessageEvents_ConversationMessageId_CreatedAt",
                 table: "ConversationMessageEvents",
-                columns: new[] { "ConversationMessageId", "Sequence" });
+                columns: new[] { "ConversationMessageId", "CreatedAt" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_ConversationMessageEvents_CreatedBy",
@@ -314,7 +470,8 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
             migrationBuilder.CreateIndex(
                 name: "IX_ConversationMessages_ConversationId_Sequence",
                 table: "ConversationMessages",
-                columns: new[] { "ConversationId", "Sequence" });
+                columns: new[] { "ConversationId", "Sequence" },
+                unique: true);
 
             migrationBuilder.CreateIndex(
                 name: "IX_ConversationMessages_CreatedBy",
@@ -355,11 +512,6 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
                 name: "IX_Conversations_TenantId",
                 table: "Conversations",
                 column: "TenantId");
-
-            migrationBuilder.CreateIndex(
-                name: "IX_Conversations_TenantId_UserId",
-                table: "Conversations",
-                columns: new[] { "TenantId", "UserId" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_Conversations_UpdatedBy",
@@ -415,6 +567,181 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
                 name: "IX_MemoryEntryRevisions_UpdatedBy",
                 table: "MemoryEntryRevisions",
                 column: "UpdatedBy");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ModelProviders_CreatedBy",
+                table: "ModelProviders",
+                column: "CreatedBy");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ModelProviders_IsDeleted",
+                table: "ModelProviders",
+                column: "IsDeleted");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ModelProviders_TenantId",
+                table: "ModelProviders",
+                column: "TenantId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ModelProviders_TenantId_Name",
+                table: "ModelProviders",
+                columns: new[] { "TenantId", "Name" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ModelProviders_UpdatedBy",
+                table: "ModelProviders",
+                column: "UpdatedBy");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Models_CreatedBy",
+                table: "Models",
+                column: "CreatedBy");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Models_IsDeleted",
+                table: "Models",
+                column: "IsDeleted");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Models_ModelProviderId_Name",
+                table: "Models",
+                columns: new[] { "ModelProviderId", "Name" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Models_TenantId",
+                table: "Models",
+                column: "TenantId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Models_UpdatedBy",
+                table: "Models",
+                column: "UpdatedBy");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ToolPackages_CreatedBy",
+                table: "ToolPackages",
+                column: "CreatedBy");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ToolPackages_IsDeleted",
+                table: "ToolPackages",
+                column: "IsDeleted");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ToolPackages_TenantId",
+                table: "ToolPackages",
+                column: "TenantId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ToolPackages_TenantId_Code",
+                table: "ToolPackages",
+                columns: new[] { "TenantId", "Code" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ToolPackages_TenantId_Name",
+                table: "ToolPackages",
+                columns: new[] { "TenantId", "Name" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ToolPackages_UpdatedBy",
+                table: "ToolPackages",
+                column: "UpdatedBy");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Tools_CreatedBy",
+                table: "Tools",
+                column: "CreatedBy");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Tools_IsDeleted",
+                table: "Tools",
+                column: "IsDeleted");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Tools_TenantId",
+                table: "Tools",
+                column: "TenantId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Tools_TenantId_Code",
+                table: "Tools",
+                columns: new[] { "TenantId", "Code" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Tools_ToolPackageId_Name",
+                table: "Tools",
+                columns: new[] { "ToolPackageId", "Name" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Tools_UpdatedBy",
+                table: "Tools",
+                column: "UpdatedBy");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_UserToolPackages_CreatedBy",
+                table: "UserToolPackages",
+                column: "CreatedBy");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_UserToolPackages_IsDeleted",
+                table: "UserToolPackages",
+                column: "IsDeleted");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_UserToolPackages_TenantId",
+                table: "UserToolPackages",
+                column: "TenantId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_UserToolPackages_TenantId_UserId_ToolPackageId",
+                table: "UserToolPackages",
+                columns: new[] { "TenantId", "UserId", "ToolPackageId" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_UserToolPackages_ToolPackageId",
+                table: "UserToolPackages",
+                column: "ToolPackageId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_UserToolPackages_UpdatedBy",
+                table: "UserToolPackages",
+                column: "UpdatedBy");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_UserTools_CreatedBy",
+                table: "UserTools",
+                column: "CreatedBy");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_UserTools_IsDeleted",
+                table: "UserTools",
+                column: "IsDeleted");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_UserTools_TenantId",
+                table: "UserTools",
+                column: "TenantId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_UserTools_TenantId_UserId_ToolId",
+                table: "UserTools",
+                columns: new[] { "TenantId", "UserId", "ToolId" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_UserTools_ToolId",
+                table: "UserTools",
+                column: "ToolId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_UserTools_UpdatedBy",
+                table: "UserTools",
+                column: "UpdatedBy");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_UserTools_UserToolPackageId",
+                table: "UserTools",
+                column: "UserToolPackageId");
         }
 
         /// <inheritdoc />
@@ -433,6 +760,21 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
                 name: "MemoryEntryRevisions");
 
             migrationBuilder.DropTable(
+                name: "Models");
+
+            migrationBuilder.DropTable(
+                name: "ToolPackages");
+
+            migrationBuilder.DropTable(
+                name: "Tools");
+
+            migrationBuilder.DropTable(
+                name: "UserToolPackages");
+
+            migrationBuilder.DropTable(
+                name: "UserTools");
+
+            migrationBuilder.DropTable(
                 name: "Conversations");
 
             migrationBuilder.DropTable(
@@ -441,13 +783,8 @@ namespace Cike.OS.EntityFrameworkCore.Migrations
             migrationBuilder.DropTable(
                 name: "MemoryEntries");
 
-            migrationBuilder.DropColumn(
-                name: "RequiresApproval",
-                table: "Tools");
-
-            migrationBuilder.DropColumn(
-                name: "SupportsImages",
-                table: "Models");
+            migrationBuilder.DropTable(
+                name: "ModelProviders");
         }
     }
 }

@@ -69,7 +69,7 @@ public class ModelProviderService : MinimalApiServiceBase
         return TypedResults.Ok(command.Result);
     }
 
-    public async Task<Ok<List<ModelOptionItemDto>>> GetModelOptionListAsync(
+    public async Task<Ok<List<ModelProviderOptionItemDto>>> GetModelOptionListAsync(
         [FromServices] ILocalEventBus eventBus,
         CancellationToken ct = default)
     {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { ConversationMessageEventItemDto, ModelOptionItemDto } from '@/api'
+import type { ConversationMessageEventItemDto } from '@/api'
 import {
   MESSAGE_STATUS,
   applyStreamMessage,
@@ -21,9 +21,10 @@ import {
   validateComposer,
   type ChatMessage,
 } from './conversation'
+import type { SelectedModel } from './model-selector'
 
-const visionModel: ModelOptionItemDto = { modelProviderId: '1', providerName: '智谱', modelName: 'glm-4v', supportsImages: true }
-const textModel: ModelOptionItemDto = { modelProviderId: '1', providerName: '智谱', modelName: 'glm-4', supportsImages: false }
+const visionModel: SelectedModel = { modelProviderId: '1', modelName: 'glm-4v', supportsImages: true }
+const textModel: SelectedModel = { modelProviderId: '1', modelName: 'glm-4', supportsImages: false }
 
 function event(id: string, role: string, contents: ConversationMessageEventItemDto['contents']): ConversationMessageEventItemDto {
   return { id, role, contents }

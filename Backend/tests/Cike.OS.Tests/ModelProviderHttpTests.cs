@@ -135,6 +135,31 @@ public class ModelProviderHttpTests(ServiceOpenTestHost host) : IClassFixture<Se
     }
 
     [Fact]
+    public async Task ModelOptionList_GroupsByProvider_FiltersEmptyAndOrdersById()
+    {
+        var client = await host.CreateClientAsync();
+        var first = await CreateProviderAsync(client, "选项甲", [new ModelItemDto { Name = "b-model", SupportsImages = true }, new ModelItemDto { Name = "a-model" }]);
+        await CreateProviderAsync(client, "选项空");
+        var second = await CreateProviderAsync(client, "选项乙", [new ModelItemDto { Name = "c-model" }]);
+
+        var json = await client.GetStringAsync($"{BaseUrl}/ModelOptionList");
+        var groups = (await client.GetFromJsonAsync<List<ModelProviderOptionItemDto>>($"{BaseUrl}/ModelOptionList"))!;
+
+        // 没有模型的提供方不进候选
+        Assert.Equal([first, second], groups.Select(x => x.Id.ToString()));
+        Assert.Equal("选项甲", groups[0].Name);
+        Assert.Equal(ModelProviderProtocol.OpenAIChatCompletion, groups[0].Protocol);
+        // 模型按 Id 序（写入序），不按名称序
+        Assert.Equal(["b-model", "a-model"], groups[0].Models.Select(x => x.Name));
+        Assert.True(groups[0].Models[0].SupportsImages);
+        Assert.False(groups[0].Models[1].SupportsImages);
+        Assert.Equal(["c-model"], groups[1].Models.Select(x => x.Name));
+        // 对话页契约不带管理端字段
+        Assert.DoesNotContain("apiKey", json);
+        Assert.DoesNotContain("baseUrl", json);
+    }
+
+    [Fact]
     public async Task PullModels_SendsProtocolHeadersAndReturnsNames()
     {
         var client = await host.CreateClientAsync();
